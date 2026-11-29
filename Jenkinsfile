@@ -138,6 +138,10 @@ pipeline {
                             # 패키지라, 방금 clone한 깨끗한 워크스페이스에선 이걸 먼저 안 하면 web/api
                             # 테스트·빌드가 "Failed to resolve entry for package" 에러로 실패한다.
                             pnpm --filter @nangman/shared-types build
+                            # Prisma Client도 마찬가지 — apps/api/src/generated/prisma가 미리 생성돼
+                            # 있어야 타입이 해석되고, 없으면 eslint가 Prisma 관련 코드 전체를
+                            # "no-unsafe-*"로 오탐한다. DB 연결 없이도 스키마만으로 생성 가능하다.
+                            pnpm --filter @nangman/api exec prisma generate
                         '''
                     }
                 }
