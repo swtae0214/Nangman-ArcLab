@@ -10,8 +10,9 @@
 ## 핵심 기능
 
 - **아키텍처 캔버스** — [React Flow](https://reactflow.dev/) 기반 드래그앤드롭 에디터. LB/웹 서버/DB Primary·Replica/캐시/CDN 등 AWS 공식 아이콘 컴포넌트를 배치·연결하고, Auto Scaling Group / Multi-AZ / Multi-Region 그룹으로 묶을 수 있습니다.
-- **정적 검증 엔진** — AWS Well-Architected Framework Reliability Pillar를 근거로 한 5개 규칙(SPOF 탐지, DB/캐시 Multi-AZ 구성, 웹 서버 Auto Scaling, DB Replica 존재 여부)을 그래프에 대해 실행하고, 위반 컴포넌트를 캔버스에 빨간 테두리로 표시합니다.
-- **시뮬레이션 엔진** — 그래프를 Jackson Network로 보고 각 노드를 M/M/c(Erlang C) 큐로 계산해, 평상시/장애 주입 시의 종단 지연시간·처리량과 추정 가용성(%)을 산출합니다.
+- **정적 검증 엔진** — AWS Well-Architected Framework의 안정성(Reliability)·성능(Performance)·보안(Security) 세 축을 근거로 한 12개 규칙을 그래프에 대해 실행하고, 위반 컴포넌트를 캔버스에 빨간 테두리로 표시합니다.
+- **IAM 권한 거버넌스** — IAM 역할이 S3/DynamoDB/SQS 같은 AWS API 리소스에 실제로 접근 권한이 있는지 모델링하고, 권한이 없으면 "트래픽 흐름 보기"에서 해당 경로를 빨간 점선(✕)으로 끊어서 보여줍니다.
+- **시뮬레이션 엔진** — 그래프를 Jackson Network로 보고 각 노드를 M/M/c(Erlang C) 큐로 계산해, 평상시/장애 주입 시의 종단 지연시간·처리량과 추정 가용성(%)을 산출합니다. 실행 이력은 최근 20개까지 자동 보관되고, 여러 개를 골라 개별 삭제(6초 되돌리기 가능)하거나 2개를 골라 비교 팝업을 띄울 수 있습니다.
 - **공유 & Export** — 읽기 전용 공유 링크 발급, 캔버스를 PNG/PDF로 내보내기.
 
 ## 기술 스택
@@ -86,13 +87,20 @@ pnpm test:e2e        # 핵심 플로우 E2E (Playwright) — web/api dev 서버�
 
 ## 정적 검증 규칙
 
-| 코드 | 이름 | 심각도 | 근거 |
-|---|---|---|---|
-| SPOF-001 | 단일 장애점(SPOF) 탐지 | CRITICAL | REL 11 |
-| MULTIAZ-001 | DB의 Multi-AZ 구성 여부 | CRITICAL | REL 10 |
-| MULTIAZ-002 | 캐시의 Multi-AZ 구성 여부 | WARNING | REL 10 |
-| ASG-001 | 웹 서버 계층의 Auto Scaling 여부 | WARNING | REL 7 |
-| DB-002 | 읽기 확장을 위한 DB Replica 존재 여부 | INFO | REL 7 |
+| 코드 | 이름 | 심각도 | 카테고리 | 근거 |
+|---|---|---|---|---|
+| SPOF-001 | 단일 장애점(SPOF) 탐지 | CRITICAL | 안정성 | REL 11 |
+| MULTIAZ-001 | DB의 Multi-AZ 구성 여부 | CRITICAL | 안정성 | REL 10 |
+| MULTIAZ-002 | 캐시의 Multi-AZ 구성 여부 | WARNING | 안정성 | REL 10 |
+| ASG-001 | 웹 서버 계층의 Auto Scaling 여부 | WARNING | 안정성 | REL 7 |
+| NAT-001 | NAT Gateway 이중화 여부 | WARNING | 안정성 | REL 10 |
+| FARGATE-001 | Fargate 컨테이너의 이중화 여부 | WARNING | 안정성 | REL 7 |
+| APPRUNNER-001 | App Runner의 최소 인스턴스 수 | WARNING | 안정성 | REL 7 |
+| DB-002 | 읽기 확장을 위한 DB Replica 존재 여부 | INFO | 성능 | REL 7 |
+| QUEUE-001 | 큐/스트림 적체 위험 | WARNING | 성능 | REL 7 |
+| SEC-001 | 데이터 저장소의 Public Subnet 노출 여부 | CRITICAL | 보안 | SEC05-BP01 |
+| SEC-002 | 진입점의 WAF 보호 여부 | WARNING | 보안 | SEC05-BP03 |
+| SEC-003 | 데이터 저장소의 KMS 암호화 연결 여부 | WARNING | 보안 | SEC08-BP02 |
 
 ## 배포 (자체 서버: Raspberry Pi / EC2 + NAS PostgreSQL)
 
@@ -152,6 +160,26 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 - 라즈베리파이(ARM64)든 EC2(x86_64)든 **같은 Dockerfile로 그대로 빌드**됩니다 — Prisma 7의 드라이버 어댑터 방식(`@prisma/adapter-pg`)이라 아키텍처별 네이티브 엔진 바이너리를 따로 고민할 필요가 없습니다.
 - Caddy는 처음 뜰 때 Let's Encrypt로 인증서를 자동 발급받고, 이후 만료 전에 알아서 갱신합니다 — 따로 할 일이 없습니다.
 - 방화벽(ufw 등)을 쓴다면 **80, 443만 외부에 열고 3000, 4000은 막아도 됩니다** — 외부에선 전부 Caddy를 거쳐 들어오기 때문입니다.
+
+### 6) (선택) CI/CD — Jenkins + Harbor + Watchtower
+
+매번 서버에 SSH로 들어가서 `git pull` + 빌드를 반복하는 대신, push 한 번으로 자동 배포되게 할 수 있습니다. 이 레포의 [Jenkinsfile](Jenkinsfile)은 Jenkins가 서버에 SSH로 들어가지 않고도 배포되는 구조입니다:
+
+1. Jenkins(`spot-agent`)가 push를 감지해 `apps/api`, `apps/web` 이미지를 각각 빌드하고 사내 Harbor 레지스트리(`harbor.nangman.cloud`)로 푸시합니다.
+2. Jenkins(`onprem-watchtower-trigger`)가 배포 서버에 떠있는 [Watchtower](https://containrrr.dev/watchtower/)의 HTTP API를 호출해 "새 이미지 받아서 재배포해"라고 알려줍니다.
+3. Watchtower가 Harbor에서 새 이미지를 받아 컨테이너를 재생성합니다.
+
+서버 쪽에서는 [docker-compose.harbor.yml](docker-compose.harbor.yml)을 `docker-compose.prod.yml` 위에 얹어서 씁니다(Caddy 구성과 같은 방식):
+
+```bash
+docker login harbor.nangman.cloud
+docker compose -f docker-compose.prod.yml -f docker-compose.harbor.yml --env-file .env.production pull
+docker compose -f docker-compose.prod.yml -f docker-compose.harbor.yml --env-file .env.production up -d
+```
+
+- `.env.production`에 `WATCHTOWER_TOKEN`(`.env.production.example` 참고)을 추가해야 하고, 같은 값을 Jenkins Credentials(Secret text, ID `NANGMAN_ARCHLAB_WATCHTOWER_TOKEN`)에도 등록해야 합니다.
+- Harbor push 권한은 `nangman-archlab` 프로젝트의 Robot 계정(Jenkins Credential ID `NANGMAN_ARCHLAB_HARBOR_ROBOT_ACCOUNT`)으로 이뤄집니다.
+- SonarQube 분석/Quality Gate 단계는 아직 없습니다(프로젝트 키 설정 후 추가 예정).
 
 ## 알려진 한계 / 다음에 할 일
 
