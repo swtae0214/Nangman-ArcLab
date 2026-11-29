@@ -1,0 +1,38 @@
+# Jenkins CI/CD가 이미지를 Harbor(harbor.nangman.cloud)로 빌드/푸시하고, Watchtower가 그걸 받아
+# 자동으로 재배포하게 하는 구성. docker-compose.prod.yml 위에 "얹어서"만 쓴다(docker-compose.caddy.yml과
+# 같은 방식) — 이 파일 혼자서는 안 되고, 반드시 -f docker-compose.prod.yml과 같이 써야 한다.
+#
+# 처음 한 번(부트스트랩)만 사람이 직접 해준다. 그 이후 재배포는 Jenkins -> Watchtower가 알아서 한다.
+#   1) docker login harbor.nangman.cloud
+#   2) docker compose -f docker-compose.prod.yml -f docker-compose.harbor.yml --env-file .env.production pull
+#   3) docker compose -f docker-compose.prod.yml -f docker-compose.harbor.yml --env-file .env.production up -d
+#      (주의: --build를 붙이지 않는다 — 로컬 빌드 대신 위에서 pull한 Harbor 이미지를 그대로 쓴다)
+#
+# WATCHTOWER_TOKEN은 .env.production에 새로 추가해야 하는 값이다(.env.production.example 참고) —
+# 이 값과 Jenkins Credentials에 등록한 토큰이 반드시 똑같아야 Jenkins가 보내는 갱신 요청이 먹힌다.
+services:
+  api:
+    image: harbor.nangman.cloud/nangman-archlab/nangman-archlab-api:latest
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+  web:
+    image: harbor.nangman.cloud/nangman-archlab/nangman-archlab-web:latest
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      # label이 붙은 컨테이너(api, web)만 감시한다 — harbor-log, db 같은 다른 컨테이너는 건드리지 않는다.
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_HTTP_API_UPDATE: "true"
+      WATCHTOWER_HTTP_API_TOKEN: ${WATCHTOWER_TOKEN}
+      # 백그라운드 자동 폴링은 꺼둔다 — Jenkins가 배포 때마다 명시적으로 호출하는 방식만 쓴다.
+      WATCHTOWER_HTTP_API_PERIODIC_POLLS: "false"
+      WATCHTOWER_CLEANUP: "true"
+    ports:
+      - "18082:8080"
