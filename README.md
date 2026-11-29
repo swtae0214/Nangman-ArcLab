@@ -179,6 +179,7 @@ docker compose -f docker-compose.prod.yml -f docker-compose.harbor.yml --env-fil
 
 - `.env.production`에 `WATCHTOWER_TOKEN`(`.env.production.example` 참고)을 추가해야 하고, 같은 값을 Jenkins Credentials(Secret text, ID `NANGMAN_ARCHLAB_WATCHTOWER_TOKEN`)에도 등록해야 합니다.
 - Harbor push 권한은 `nangman-archlab` 프로젝트의 Robot 계정(Jenkins Credential ID `NANGMAN_ARCHLAB_HARBOR_ROBOT_ACCOUNT`)으로 이뤄집니다.
+- Jenkins Job 이름: `nangman-archlab-pipeline` (Pipeline script from SCM, Script Path `Jenkinsfile`).
 - SonarQube 분석/Quality Gate 단계는 아직 없습니다(프로젝트 키 설정 후 추가 예정).
 
 ## 알려진 한계 / 다음에 할 일
