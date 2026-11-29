@@ -134,6 +134,10 @@ pipeline {
                             corepack enable
                             pnpm --version
                             pnpm install --frozen-lockfile
+                            # @nangman/shared-types는 tsc로 빌드된 dist/를 통해 main/types가 해석되는
+                            # 패키지라, 방금 clone한 깨끗한 워크스페이스에선 이걸 먼저 안 하면 web/api
+                            # 테스트·빌드가 "Failed to resolve entry for package" 에러로 실패한다.
+                            pnpm --filter @nangman/shared-types build
                         '''
                     }
                 }
