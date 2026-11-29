@@ -141,7 +141,9 @@ pipeline {
                             # Prisma Client도 마찬가지 — apps/api/src/generated/prisma가 미리 생성돼
                             # 있어야 타입이 해석되고, 없으면 eslint가 Prisma 관련 코드 전체를
                             # "no-unsafe-*"로 오탐한다. DB 연결 없이도 스키마만으로 생성 가능하다.
-                            pnpm --filter @nangman/api exec prisma generate
+                            # prisma.config.ts가 generate 시점에도 DATABASE_URL이 "존재"하는지부터
+                            # 검사한다(실제 접속은 안 함) — CI엔 진짜 DB가 없으니 더미 값만 준다.
+                            DATABASE_URL="postgresql://ci:ci@localhost:5432/ci" pnpm --filter @nangman/api exec prisma generate
                         '''
                     }
                 }
