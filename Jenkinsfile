@@ -38,7 +38,9 @@ pipeline {
         WATCHTOWER_URL = 'http://172.16.0.9:18082'
         WATCHTOWER_TOKEN = credentials('NANGMAN_ARCHLAB_WATCHTOWER_TOKEN')
         APP_HEALTH_URL = 'http://172.16.0.9:3000'
-        API_HEALTH_URL = 'http://172.16.0.9:4000'
+        // main.ts에서 setGlobalPrefix('api/v1')을 거니까, 실제 헬스체크는 app.controller.ts의
+        // GET /health가 아니라 GET /api/v1/health로 붙는다.
+        API_HEALTH_URL = 'http://172.16.0.9:4000/api/v1/health'
         DEPLOY_TIMEOUT_SECONDS = '180'
         CI = 'true'
         DOCKER_BUILDKIT = '1'
