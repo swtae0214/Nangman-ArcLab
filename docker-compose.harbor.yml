@@ -27,6 +27,11 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
+      # Watchtower의 내장 Docker 클라이언트가 너무 오래된 API 버전(1.25)으로 협상을 시도하다
+      # "client version 1.25 is too old" 에러로 재시작 루프에 빠지는 알려진 호환성 문제가 있다 —
+      # 호스트의 실제 Docker Engine API 버전(`docker version --format '{{.Server.APIVersion}}'`)을
+      # 명시해서 그 문제를 우회한다. 호스트의 Docker Engine을 업그레이드하면 이 값도 맞춰서 올려야 한다.
+      DOCKER_API_VERSION: "1.57"
       # label이 붙은 컨테이너(api, web)만 감시한다 — harbor-log, db 같은 다른 컨테이너는 건드리지 않는다.
       WATCHTOWER_LABEL_ENABLE: "true"
       WATCHTOWER_HTTP_API_UPDATE: "true"
