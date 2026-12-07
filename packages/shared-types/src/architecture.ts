@@ -193,6 +193,17 @@ export interface GraphNode {
      * 비교할 기준이 없어서 그 노드는 판정에서 빠진다(기본값으로 추정하지 않는다).
      */
     queueConsumerThroughputRps?: number;
+    /**
+     * 15단계: IAM 노드 전용 — 이 역할이 차단한 리소스 노드(S3/DynamoDB/SQS/SNS 등)의 id 목록.
+     * 목록에 없으면 허용(기본값)으로 본다. 권한은 역할(이 노드)이 유일한 출처라, 같은 역할을 쓰는
+     * 서버는 항상 같은 판정을 받는다(서버별로 값이 달라지지 않는다). 편집은 IAM 노드 패널의
+     * "영향받는 대상" 목록에서만 한다(IamInspectorSection.tsx).
+     *
+     * 14단계의 edge.iamPermissionGranted(IAM↔서버 선의 boolean)는 이 구조로 대체되었다 — 그 필드는
+     * 롤백 대비로 저장 데이터에서 지우지는 않지만, 차단 판정에는 더 이상 쓰지 않는다
+     * (traffic-path.ts 참고).
+     */
+    blockedTargetIds?: string[];
   };
 }
 
@@ -214,10 +225,10 @@ export interface GraphEdge {
   /** kind가 "call"일 때 — 요청 1건당 이 선을 타는 평균 횟수(예: 쓰기 0.6회). 기본값 1. */
   callsPerRequest?: number;
   /**
-   * 14단계: IAM 노드와 컴퓨트 노드(웹 서버/Lambda 등)를 잇는 선 전용 — 이 연결에 실제로 필요한
-   * 권한이 부여되어 있는지. 연결선을 그리면 기본값은 true(권한 있음)로 간주하고, 명시적으로
-   * false로 꺼야만 "권한 없음(거부)"로 취급한다 — "트래픽 흐름 보기"가 이 값으로 컴퓨트 노드
-   * 뒤쪽 구간이 실제로는 막힌다는 걸 빨간 점선으로 보여준다(traffic-path.ts 참고).
+   * [더 이상 사용 안 함, 15단계부터] 14단계에서 IAM↔컴퓨트 노드 선 전용으로 쓰던 권한 boolean.
+   * 권한 판정이 IAM 노드의 data.blockedTargetIds(역할 단위, 대상별)로 옮겨가면서 차단 판정에는
+   * 더 이상 쓰이지 않는다. 옛 저장본과의 호환을 위해 필드 자체는 남겨두되(읽지도 쓰지도 않음),
+   * 새 코드에서 이 값을 읽어서 판단에 쓰지 않는다.
    */
   iamPermissionGranted?: boolean;
 }

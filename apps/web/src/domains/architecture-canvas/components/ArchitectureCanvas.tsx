@@ -1,7 +1,7 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { COMPUTE_COMPONENT_TYPES, type ArchitectureGraph, type ComponentType } from "@nangman/shared-types";
+import { COMPUTE_COMPONENT_TYPES, IAM_GOVERNED_TARGET_TYPES, type ArchitectureGraph, type ComponentType } from "@nangman/shared-types";
 import {
   addEdge,
   Background,
@@ -119,10 +119,10 @@ export interface ArchitectureCanvasHandle {
   updateQueueSettings: (nodeId: string, patch: { queueConsumerThroughputRps?: number }) => void;
   /** 연결(엣지)의 분배 가중치·호출 횟수를 우측 패널의 "연결" 섹션에서 바로 고칠 수 있게 해주는 통로.
    *  edgeIds를 여러 개 주면(묶여서 보이던 연결들) 한 번에 같은 값으로 맞춘다. */
-  updateEdgeTraffic: (
-    edgeIds: string[],
-    patch: { distributionWeight?: number; callsPerRequest?: number; iamPermissionGranted?: boolean },
-  ) => void;
+  updateEdgeTraffic: (edgeIds: string[], patch: { distributionWeight?: number; callsPerRequest?: number }) => void;
+  /** 15단계: IAM 노드 패널의 "영향받는 대상" 목록에서 차단 대상을 바꿀 때 쓰는 통로. 역할 단위로
+   *  통째로 교체한다(부분 patch가 아니라 전체 목록을 새로 넘긴다). */
+  updateIamBlockedTargets: (nodeId: string, blockedTargetIds: string[]) => void;
 }
 
 const EMPTY_PROBLEM_NODE_IDS: ReadonlySet<string> = new Set();
@@ -675,6 +675,9 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
         const idSet = new Set(edgeIds);
         setEdges((current) => current.map((edge) => (idSet.has(edge.id) ? { ...edge, data: { ...edge.data, ...patch } } : edge)));
       },
+      updateIamBlockedTargets: (nodeId, blockedTargetIds) => {
+        setNodes((current) => current.map((node) => (node.id === nodeId ? { ...node, data: { ...node.data, blockedTargetIds } } : node)));
+      },
     }),
     [selectNodesInternal, fitView, setNodes, setEdges],
   );
@@ -781,7 +784,8 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
       ...(node.type === "SQS" || node.type === "KINESIS_DATA_STREAMS"
         ? { queueConsumerThroughputRps: node.data.queueConsumerThroughputRps }
         : {}),
-      // 14단계: 컴퓨트 노드 전용 — 이 노드와 직접 연결된 IAM 노드들(읽기 전용 표시, 수정은 역할 쪽에서).
+      // 15단계: 컴퓨트 노드 전용 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로 호출하는
+      // 대상(S3/SQS 등)이 그 역할에서 막혀 있는지(읽기 전용 표시, 수정은 역할 쪽에서).
       ...(COMPUTE_COMPONENT_TYPES.includes(node.type)
         ? {
             iamConnections: edges
@@ -790,36 +794,65 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
                 const otherId = edge.source === node.id ? edge.target : edge.source;
                 const otherNode = nodesById.get(otherId);
                 if (otherNode?.type !== "IAM") return [];
-                return [
-                  {
-                    edgeId: edge.id,
-                    iamNodeId: otherId,
-                    iamNodeLabel: otherNode.data.label,
-                    granted: edge.data?.iamPermissionGranted !== false,
-                  },
-                ];
+                const blockedTargetIds = new Set(otherNode.data.blockedTargetIds ?? []);
+                const targets = edges
+                  .filter((candidate) => candidate.source === node.id)
+                  .flatMap((candidate) => {
+                    const targetNode = nodesById.get(candidate.target);
+                    if (!targetNode || !IAM_GOVERNED_TARGET_TYPES.includes(targetNode.type)) return [];
+                    return [
+                      {
+                        nodeId: targetNode.id,
+                        label: targetNode.data.label,
+                        type: targetNode.type,
+                        blocked: blockedTargetIds.has(targetNode.id),
+                      },
+                    ];
+                  });
+                return [{ iamNodeId: otherId, iamNodeLabel: otherNode.data.label, targets }];
               }),
           }
         : {}),
-      // 14단계: IAM 노드 전용 — 이 역할을 쓰는 컴퓨트 노드들(권한 부여 편집은 여기서만 한다).
+      // 15단계: IAM 노드 전용 — 이 역할을 쓰는 서버 목록(참고용)과, 이 역할이 영향을 주는 대상
+      // 목록(차단 여부 편집은 여기서만 한다).
       ...(node.type === "IAM"
-        ? {
-            iamAttachments: edges
+        ? (() => {
+            const attachedComputeNodeIds = edges
               .filter((edge) => edge.source === node.id || edge.target === node.id)
-              .flatMap((edge) => {
-                const otherId = edge.source === node.id ? edge.target : edge.source;
+              .map((edge) => (edge.source === node.id ? edge.target : edge.source))
+              .filter((otherId) => {
                 const otherNode = nodesById.get(otherId);
-                if (!otherNode || !COMPUTE_COMPONENT_TYPES.includes(otherNode.type)) return [];
-                return [
-                  {
-                    edgeId: edge.id,
-                    computeNodeLabel: otherNode.data.label,
-                    computeNodeType: otherNode.type,
-                    granted: edge.data?.iamPermissionGranted !== false,
-                  },
-                ];
-              }),
-          }
+                return otherNode !== undefined && COMPUTE_COMPONENT_TYPES.includes(otherNode.type);
+              });
+            const blockedTargetIds = new Set(node.data.blockedTargetIds ?? []);
+            const targetsById = new Map<string, { nodeId: string; label: string; type: ComponentType; blocked: boolean; edgeIds: string[] }>();
+            for (const computeNodeId of attachedComputeNodeIds) {
+              for (const edge of edges) {
+                if (edge.source !== computeNodeId) continue;
+                const targetNode = nodesById.get(edge.target);
+                if (!targetNode || !IAM_GOVERNED_TARGET_TYPES.includes(targetNode.type)) continue;
+                const existing = targetsById.get(targetNode.id);
+                if (existing) existing.edgeIds.push(edge.id);
+                else
+                  targetsById.set(targetNode.id, {
+                    nodeId: targetNode.id,
+                    label: targetNode.data.label,
+                    type: targetNode.type,
+                    blocked: blockedTargetIds.has(targetNode.id),
+                    edgeIds: [edge.id],
+                  });
+              }
+            }
+            return {
+              iamRoleInfo: {
+                computeNodes: attachedComputeNodeIds.map((id) => {
+                  const otherNode = nodesById.get(id)!;
+                  return { nodeId: id, label: otherNode.data.label, type: otherNode.type };
+                }),
+                targets: Array.from(targetsById.values()),
+              },
+            };
+          })()
         : {}),
     };
   }, [selectedNodes, selectedEdges, nodes, edges, computedRpsByNodeId]);

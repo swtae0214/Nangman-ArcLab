@@ -1,4 +1,4 @@
-import { COMPUTE_COMPONENT_TYPES, IAM_GOVERNED_TARGET_TYPES, type ArchitectureGraph, type GraphEdge } from "@nangman/shared-types";
+import { IAM_GOVERNED_TARGET_TYPES, type ArchitectureGraph, type GraphEdge } from "@nangman/shared-types";
 
 type Adjacency = Map<string, Set<string>>;
 
@@ -37,64 +37,61 @@ export function computeTrafficPathEdgeIds(graph: ArchitectureGraph): Set<string>
   return flowingEdgeIds;
 }
 
-/**
- * 14단계: 컴퓨트 노드(웹 서버/Lambda 등)에 IAM 권한이 없으면 실제로는 그 뒤로 요청이 못 간다는 걸
- * "트래픽 흐름 보기"에 반영한다. IAM 노드가 그래프에 있고 다른 노드와 최소 하나 연결돼 있을 때만
- * (= 사용자가 실제로 IAM을 신경 쓰고 있다는 신호) 검사를 켠다 — 안 그러면 IAM을 아예 안 그린
- * 다이어그램까지 전부 "막힘"으로 보여서 의미 없는 노이즈가 된다.
- *
- * "권한 없음"의 판정: 그 컴퓨트 노드에 IAM 연결이 아예 없거나, 있어도 전부
- * iamPermissionGranted:false로 꺼져 있으면 막힌 것으로 본다.
- */
-function computeIamBlockedNodeIds(graph: ArchitectureGraph): Set<string> {
-  const iamEdgesByComputeNodeId = groupIamEdgesByComputeNodeId(graph);
-  if (iamEdgesByComputeNodeId === null) return new Set();
-
-  const blocked = new Set<string>();
-  for (const node of graph.nodes) {
-    if (!COMPUTE_COMPONENT_TYPES.includes(node.type)) continue;
-    const myIamEdges = iamEdgesByComputeNodeId.get(node.id) ?? [];
-    if (myIamEdges.length === 0) {
-      blocked.add(node.id);
-      continue;
-    }
-    const anyGranted = myIamEdges.some((edge) => edge.iamPermissionGranted !== false);
-    if (!anyGranted) blocked.add(node.id);
-  }
-  return blocked;
-}
-
-/** IAM 노드가 그래프에 없거나 아무 데도 연결 안 돼 있으면 null(= 검사 끔)을 돌려준다. */
-function groupIamEdgesByComputeNodeId(graph: ArchitectureGraph): Map<string, GraphEdge[]> | null {
+/** 컴퓨트 노드 id → 이 노드와 연결된 IAM 역할 노드 id 목록. IAM 노드가 그래프에 없거나 아무 데도
+ *  연결 안 돼 있으면 null(= 검사 끔)을 돌려준다(13단계와 동일한 "IAM을 신경 쓰고 있다는 신호" 가드). */
+function groupIamRoleIdsByComputeNodeId(graph: ArchitectureGraph): Map<string, string[]> | null {
   const iamNodeIds = new Set(graph.nodes.filter((node) => node.type === "IAM").map((node) => node.id));
   if (iamNodeIds.size === 0) return null;
 
   const iamEdges = graph.edges.filter((edge) => iamNodeIds.has(edge.source) || iamNodeIds.has(edge.target));
   if (iamEdges.length === 0) return null;
 
-  const byComputeNodeId = new Map<string, GraphEdge[]>();
+  const byComputeNodeId = new Map<string, string[]>();
   for (const edge of iamEdges) {
+    const iamNodeId = iamNodeIds.has(edge.source) ? edge.source : edge.target;
     const computeNodeId = iamNodeIds.has(edge.source) ? edge.target : edge.source;
     const list = byComputeNodeId.get(computeNodeId) ?? [];
-    list.push(edge);
+    list.push(iamNodeId);
     byComputeNodeId.set(computeNodeId, list);
   }
   return byComputeNodeId;
 }
 
 /**
- * 14단계: IAM 노드 위 캔버스 배지("▲ 차단 N")용 — "트래픽 흐름 보기" 토글과 무관하게, 그 역할에
- * 연결된 전체 연결 중 권한이 꺼져 있는(iamPermissionGranted:false) 연결 개수를 센다. 디자인 검토
- * 피드백: "실험과 달리 마스터 스위치는 저장되는 설정을 바꾸니, 캔버스 배지로 꺼둔 상태를 계속
- * 알려줘야 한다."
+ * 15단계: 권한 판정은 역할(IAM 노드)의 data.blockedTargetIds가 유일한 출처다 — 연결선의 옛
+ * iamPermissionGranted boolean은 더 이상 읽지 않는다. 컴퓨트 노드 하나에 역할이 여러 개 연결돼
+ * 있으면, 그중 하나라도 그 대상을 막지 않았으면(= 역할 중 하나라도 허용) 허용으로 본다(14단계의
+ * "하나라도 허용되면 막힌 게 아니다" 판정 방식을 대상 단위로 그대로 옮김). 역할이 아예 없는
+ * 컴퓨트 노드는 이전과 동일하게 모든 IAM 적용 대상을 차단으로 본다.
+ */
+function isIamBlockedEdge(
+  edge: GraphEdge,
+  iamRoleIdsByComputeNodeId: Map<string, string[]>,
+  blockedTargetIdsByRoleId: Map<string, Set<string>>,
+): boolean {
+  const roleIds = iamRoleIdsByComputeNodeId.get(edge.source) ?? [];
+  if (roleIds.length === 0) return true;
+  return roleIds.every((roleId) => blockedTargetIdsByRoleId.get(roleId)?.has(edge.target) ?? false);
+}
+
+function buildBlockedTargetIdsByRoleId(graph: ArchitectureGraph): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const node of graph.nodes) {
+    if (node.type !== "IAM") continue;
+    map.set(node.id, new Set(node.data.blockedTargetIds ?? []));
+  }
+  return map;
+}
+
+/**
+ * 15단계: IAM 노드 위 캔버스 배지("▲ 차단 N")용 — 그 역할의 data.blockedTargetIds 길이를 그대로
+ * 쓴다(권한이 역할 데이터에 직접 저장되므로 더 이상 엣지를 뒤질 필요가 없다).
  */
 export function computeIamBlockedCountByNodeId(graph: ArchitectureGraph): Map<string, number> {
   const counts = new Map<string, number>();
   for (const node of graph.nodes) {
     if (node.type !== "IAM") continue;
-    const blockedCount = graph.edges.filter(
-      (edge) => (edge.source === node.id || edge.target === node.id) && edge.iamPermissionGranted === false,
-    ).length;
+    const blockedCount = node.data.blockedTargetIds?.length ?? 0;
     if (blockedCount > 0) counts.set(node.id, blockedCount);
   }
   return counts;
@@ -116,7 +113,7 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
 
   if (seedIds.length === 0 || dbIds.length === 0) return { flowingEdgeIds: new Set(), blockedEdgeIds: new Set() };
 
-  const blockedNodeIds = computeIamBlockedNodeIds(graph);
+  const iamRoleIdsByComputeNodeId = groupIamRoleIdsByComputeNodeId(graph);
   const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
 
   // 디자인 검토 피드백: IAM 권한은 S3/DynamoDB/SQS 같은 AWS API 호출만 통제한다. DB 연결은
@@ -126,6 +123,10 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
     return targetType !== undefined && IAM_GOVERNED_TARGET_TYPES.includes(targetType);
   };
 
+  const blockedTargetIdsByRoleId = iamRoleIdsByComputeNodeId ? buildBlockedTargetIdsByRoleId(graph) : new Map();
+  const isBlocked = (edge: GraphEdge) =>
+    iamRoleIdsByComputeNodeId !== null && isIamGovernedEdge(edge) && isIamBlockedEdge(edge, iamRoleIdsByComputeNodeId, blockedTargetIdsByRoleId);
+
   const outgoingEdgesByNodeId = new Map<string, GraphEdge[]>();
   for (const edge of graph.edges) {
     const list = outgoingEdgesByNodeId.get(edge.source) ?? [];
@@ -133,16 +134,15 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
     outgoingEdgesByNodeId.set(edge.source, list);
   }
 
-  // 막힌 노드에서 "IAM 적용 대상"으로 가는 선만 따라가지 않는다 — 그 외(DB 등)로 가는 선은 그대로
-  // 따라가서, DB 경로까지 통째로 막힌 것처럼 보이지 않게 한다.
+  // 막힌 "IAM 적용 대상"으로 가는 선만 따라가지 않는다 — 그 외(DB 등)로 가는 선은 그대로 따라가서,
+  // DB 경로까지 통째로 막힌 것처럼 보이지 않게 한다.
   const reachableFromSeed = new Set(seedIds);
   const queue = [...seedIds];
   while (queue.length > 0) {
     const current = queue.shift();
     if (current === undefined) break;
-    const currentIsBlocked = blockedNodeIds.has(current);
     for (const edge of outgoingEdgesByNodeId.get(current) ?? []) {
-      if (currentIsBlocked && isIamGovernedEdge(edge)) continue;
+      if (isBlocked(edge)) continue;
       if (!reachableFromSeed.has(edge.target)) {
         reachableFromSeed.add(edge.target);
         queue.push(edge.target);
@@ -158,9 +158,7 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
   );
 
   const blockedEdgeIds = new Set(
-    graph.edges
-      .filter((edge) => blockedNodeIds.has(edge.source) && reachableFromSeed.has(edge.source) && isIamGovernedEdge(edge))
-      .map((edge) => edge.id),
+    graph.edges.filter((edge) => reachableFromSeed.has(edge.source) && isBlocked(edge)).map((edge) => edge.id),
   );
 
   return { flowingEdgeIds, blockedEdgeIds };

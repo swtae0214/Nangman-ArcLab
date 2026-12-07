@@ -26,10 +26,8 @@ interface SelectionDetailPanelProps {
   onClose: () => void;
   onGoToExperiment: () => void;
   onUpdateEntryTraffic: (nodeId: string, patch: { entryAvgRps?: number; entryPeakMultiplier?: number; entryAvgResponseSizeKb?: number }) => void;
-  onUpdateEdgeTraffic: (
-    edgeIds: string[],
-    patch: { distributionWeight?: number; callsPerRequest?: number; iamPermissionGranted?: boolean },
-  ) => void;
+  onUpdateEdgeTraffic: (edgeIds: string[], patch: { distributionWeight?: number; callsPerRequest?: number }) => void;
+  onUpdateIamBlockedTargets: (nodeId: string, blockedTargetIds: string[]) => void;
   onUpdateUsageBasedCostSettings: (
     nodeId: string,
     patch: {
@@ -255,6 +253,7 @@ export function SelectionDetailPanel({
   onGoToExperiment,
   onUpdateEntryTraffic,
   onUpdateEdgeTraffic,
+  onUpdateIamBlockedTargets,
   onUpdateUsageBasedCostSettings,
   onUpdateCapacitySettings,
   onUpdateRedundancySettings,
@@ -435,7 +434,7 @@ export function SelectionDetailPanel({
         <QueueInspectorSection elementInfo={elementInfo} onUpdateQueueSettings={onUpdateQueueSettings} />
       )}
 
-      <IamInspectorSection elementInfo={elementInfo} onUpdateEdgeTraffic={onUpdateEdgeTraffic} onFocusNodes={onFocusNodes} />
+      <IamInspectorSection elementInfo={elementInfo} onUpdateIamBlockedTargets={onUpdateIamBlockedTargets} onFocusNodes={onFocusNodes} />
 
       {(inputGroups.length > 0 || outputGroups.length > 0) && (
         <div>

@@ -44,6 +44,8 @@ export interface FlowNodeData extends Record<string, unknown> {
   appRunnerMinInstanceCount?: number;
   /** 13단계: SQS/Kinesis Data Streams 전용 — 컨슈머가 초당 처리할 수 있는 메시지(레코드) 수. */
   queueConsumerThroughputRps?: number;
+  /** 15단계: IAM 전용 — 이 역할이 차단한 리소스 노드 id 목록. 없으면 전체 허용. */
+  blockedTargetIds?: string[];
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -115,16 +117,24 @@ export interface SelectedElementInfo {
   /** 13단계: SQS/Kinesis Data Streams 노드일 때만 값이 있다 — 컨슈머 처리 능력(초당 메시지/레코드 수). */
   queueConsumerThroughputRps?: number;
   /**
-   * 14단계: 컴퓨트 노드일 때만 값이 있다 — 이 노드와 직접 연결된 IAM 노드들과 각각의 권한 부여
-   * 여부. 디자인 검토 피드백: 권한의 주체는 역할(IAM) 쪽이라, 여기서는 상태만 읽기 전용으로
-   * 보여주고 고치는 건 iamNodeId로 그 역할 노드를 선택해서 하게 한다("역할에서 수정 →").
+   * 15단계: 컴퓨트 노드일 때만 값이 있다 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로
+   * 호출하는 대상(S3/SQS 등) 각각이 그 역할에서 막혀 있는지. 디자인 검토 피드백: 권한의 주체는
+   * 역할(IAM) 쪽이라, 여기서는 상태만 읽기 전용으로 보여주고 고치는 건 iamNodeId로 그 역할
+   * 노드를 선택해서 하게 한다("역할에서 수정 →").
    */
-  iamConnections?: { edgeId: string; iamNodeId: string; iamNodeLabel: string; granted: boolean }[];
+  iamConnections?: {
+    iamNodeId: string;
+    iamNodeLabel: string;
+    targets: { nodeId: string; label: string; type: ComponentType; blocked: boolean }[];
+  }[];
   /**
-   * 14단계: IAM 노드일 때만 값이 있다 — 이 역할을 쓰는 컴퓨트 노드들과 각각의 권한 부여 여부.
-   * 권한을 켜고 끄는 편집은 여기(IAM 노드 패널)에서만 한다.
+   * 15단계: IAM 노드일 때만 값이 있다 — 이 역할을 쓰는 서버 목록(참고용, 읽기 전용)과, 이 역할이
+   * 영향을 주는 대상(S3/SQS 등) 목록. 차단 여부를 켜고 끄는 편집은 targets 쪽에서만 한다.
    */
-  iamAttachments?: { edgeId: string; computeNodeLabel: string; computeNodeType: ComponentType; granted: boolean }[];
+  iamRoleInfo?: {
+    computeNodes: { nodeId: string; label: string; type: ComponentType }[];
+    targets: { nodeId: string; label: string; type: ComponentType; blocked: boolean; edgeIds: string[] }[];
+  };
 }
 
 /** 저장된 그래프(shared-types)를 React Flow가 다룰 수 있는 노드/엣지 배열로 변환한다. */
@@ -153,6 +163,7 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         instanceCount: node.data.instanceCount,
         appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount,
         queueConsumerThroughputRps: node.data.queueConsumerThroughputRps,
+        blockedTargetIds: node.data.blockedTargetIds,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -215,6 +226,7 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.instanceCount != null ? { instanceCount: node.data.instanceCount } : {}),
       ...(node.data.appRunnerMinInstanceCount != null ? { appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount } : {}),
       ...(node.data.queueConsumerThroughputRps != null ? { queueConsumerThroughputRps: node.data.queueConsumerThroughputRps } : {}),
+      ...(node.data.blockedTargetIds && node.data.blockedTargetIds.length > 0 ? { blockedTargetIds: node.data.blockedTargetIds } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({

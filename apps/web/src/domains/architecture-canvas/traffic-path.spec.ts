@@ -138,7 +138,7 @@ describe("computeTrafficFlowEdges (IAM 권한 반영)", () => {
     expect(result.blockedEdgeIds.size).toBe(0);
   });
 
-  it("IAM이 연결돼 있어도 iamPermissionGranted:false로 꺼두면 S3로 가는 선을 막힘으로 본다", () => {
+  it("IAM이 연결돼 있어도 역할의 blockedTargetIds에 S3가 들어있으면 그 선을 막힘으로 본다", () => {
     const result = computeTrafficFlowEdges(
       graph(
         [
@@ -146,13 +146,13 @@ describe("computeTrafficFlowEdges (IAM 권한 반영)", () => {
           { id: "fn1", type: "LAMBDA", position: { x: 1, y: 0 }, data: { label: "Fn" } },
           { id: "db1", type: "DB_PRIMARY", position: { x: 2, y: 0 }, data: { label: "DB" } },
           { id: "bucket1", type: "S3", position: { x: 1, y: 5 }, data: { label: "Bucket" } },
-          { id: "iam1", type: "IAM", position: { x: 1, y: 3 }, data: { label: "IAM" } },
+          { id: "iam1", type: "IAM", position: { x: 1, y: 3 }, data: { label: "IAM", blockedTargetIds: ["bucket1"] } },
         ],
         [
           { id: "e1", source: "user1", target: "fn1" },
           { id: "e2", source: "fn1", target: "db1" },
           { id: "e3", source: "fn1", target: "bucket1" },
-          { id: "e4", source: "iam1", target: "fn1", iamPermissionGranted: false },
+          { id: "e4", source: "iam1", target: "fn1" },
         ],
       ),
     );
@@ -160,10 +160,37 @@ describe("computeTrafficFlowEdges (IAM 권한 반영)", () => {
     expect(result.flowingEdgeIds).toEqual(new Set(["e1", "e2"]));
     expect(result.blockedEdgeIds).toEqual(new Set(["e3"]));
   });
+
+  it("같은 컴퓨트 노드에 역할이 2개 연결돼 있으면, 그중 하나라도 그 대상을 막지 않으면 허용으로 본다", () => {
+    const result = computeTrafficFlowEdges(
+      graph(
+        [
+          { id: "user1", type: "USER", position: { x: 0, y: 0 }, data: { label: "User" } },
+          { id: "fn1", type: "LAMBDA", position: { x: 1, y: 0 }, data: { label: "Fn" } },
+          { id: "db1", type: "DB_PRIMARY", position: { x: 2, y: 0 }, data: { label: "DB" } },
+          { id: "bucket1", type: "S3", position: { x: 1, y: 5 }, data: { label: "Bucket" } },
+          { id: "iam1", type: "IAM", position: { x: 1, y: 3 }, data: { label: "blocks-s3", blockedTargetIds: ["bucket1"] } },
+          { id: "iam2", type: "IAM", position: { x: 2, y: 3 }, data: { label: "allows-all" } },
+        ],
+        [
+          { id: "e1", source: "user1", target: "fn1" },
+          { id: "e2", source: "fn1", target: "db1" },
+          { id: "e3", source: "fn1", target: "bucket1" },
+          { id: "e4", source: "iam1", target: "fn1" },
+          { id: "e5", source: "iam2", target: "fn1" },
+        ],
+      ),
+    );
+
+    // S3는 DB로 이어지지 않는 가지라 flowingEdgeIds(USER→DB 경로의 초록 강조)에는 원래도 안 들어간다
+    // (118번째 줄 테스트와 동일한 전제). 여기서 확인하려는 건 "e3가 막혔다고 표시되지 않는다"는 것.
+    expect(result.flowingEdgeIds).toEqual(new Set(["e1", "e2"]));
+    expect(result.blockedEdgeIds.size).toBe(0);
+  });
 });
 
 describe("computeIamBlockedCountByNodeId (IAM 노드 캔버스 배지)", () => {
-  it("권한이 꺼진 연결이 없으면 배지를 주지 않는다", () => {
+  it("차단한 대상이 없으면 배지를 주지 않는다", () => {
     const result = computeIamBlockedCountByNodeId(
       graph(
         [
@@ -177,17 +204,17 @@ describe("computeIamBlockedCountByNodeId (IAM 노드 캔버스 배지)", () => {
     expect(result.size).toBe(0);
   });
 
-  it("권한이 꺼진 연결 개수를 센다 — 트래픽 흐름 보기 토글과 무관하다", () => {
+  it("역할이 차단한 대상 개수를 센다 — 트래픽 흐름 보기 토글과 무관하다", () => {
     const result = computeIamBlockedCountByNodeId(
       graph(
         [
           { id: "fn1", type: "LAMBDA", position: { x: 0, y: 0 }, data: { label: "Fn1" } },
-          { id: "fn2", type: "LAMBDA", position: { x: 0, y: 1 }, data: { label: "Fn2" } },
-          { id: "iam1", type: "IAM", position: { x: 1, y: 0 }, data: { label: "app-role" } },
+          { id: "bucket1", type: "S3", position: { x: 0, y: 1 }, data: { label: "Bucket" } },
+          { id: "iam1", type: "IAM", position: { x: 1, y: 0 }, data: { label: "app-role", blockedTargetIds: ["bucket1"] } },
         ],
         [
-          { id: "e1", source: "iam1", target: "fn1", iamPermissionGranted: false },
-          { id: "e2", source: "iam1", target: "fn2" },
+          { id: "e1", source: "iam1", target: "fn1" },
+          { id: "e2", source: "fn1", target: "bucket1" },
         ],
       ),
     );

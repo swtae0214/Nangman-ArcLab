@@ -103,12 +103,13 @@ export function ArchitectureEditor({ id }: { id: string }) {
     [],
   );
 
-  const handleUpdateEdgeTraffic = useCallback(
-    (edgeIds: string[], patch: { distributionWeight?: number; callsPerRequest?: number; iamPermissionGranted?: boolean }) => {
-      canvasRef.current?.updateEdgeTraffic(edgeIds, patch);
-    },
-    [],
-  );
+  const handleUpdateEdgeTraffic = useCallback((edgeIds: string[], patch: { distributionWeight?: number; callsPerRequest?: number }) => {
+    canvasRef.current?.updateEdgeTraffic(edgeIds, patch);
+  }, []);
+
+  const handleUpdateIamBlockedTargets = useCallback((nodeId: string, blockedTargetIds: string[]) => {
+    canvasRef.current?.updateIamBlockedTargets(nodeId, blockedTargetIds);
+  }, []);
 
   const handleUpdateUsageBasedCostSettings = useCallback(
     (
@@ -168,7 +169,30 @@ export function ArchitectureEditor({ id }: { id: string }) {
     [showTrafficFlow, liveGraph],
   );
   const trafficPathEdgeIds = trafficFlowEdges?.flowingEdgeIds ?? EMPTY_EDGE_IDS;
-  const blockedEdgeIds = trafficFlowEdges?.blockedEdgeIds ?? EMPTY_EDGE_IDS;
+  const trafficFlowBlockedEdgeIds = trafficFlowEdges?.blockedEdgeIds ?? EMPTY_EDGE_IDS;
+  // 15단계: IAM 노드를 선택했을 때, "트래픽 흐름 보기" 토글과 무관하게 이 역할이 영향을 주는
+  // 대상으로 가는 선들을 임시로 강조한다(허용=초록, 차단=빨강). 저장되는 값이 아니라 선택 중일
+  // 때만 보이는 화면 표시 전용이라 그래프에는 아무것도 추가하지 않는다.
+  const iamSelectionEdgeIds = useMemo(() => {
+    if (selectedElementInfo?.type !== "IAM" || !selectedElementInfo.iamRoleInfo) {
+      return { allowed: EMPTY_EDGE_IDS, blocked: EMPTY_EDGE_IDS };
+    }
+    const allowed = new Set<string>();
+    const blocked = new Set<string>();
+    for (const target of selectedElementInfo.iamRoleInfo.targets) {
+      for (const edgeId of target.edgeIds) (target.blocked ? blocked : allowed).add(edgeId);
+    }
+    return { allowed, blocked };
+  }, [selectedElementInfo]);
+  const highlightedEdgeIds = useMemo(
+    () => (iamSelectionEdgeIds.allowed.size > 0 ? new Set([...trafficPathEdgeIds, ...iamSelectionEdgeIds.allowed]) : trafficPathEdgeIds),
+    [trafficPathEdgeIds, iamSelectionEdgeIds],
+  );
+  const blockedEdgeIds = useMemo(
+    () =>
+      iamSelectionEdgeIds.blocked.size > 0 ? new Set([...trafficFlowBlockedEdgeIds, ...iamSelectionEdgeIds.blocked]) : trafficFlowBlockedEdgeIds,
+    [trafficFlowBlockedEdgeIds, iamSelectionEdgeIds],
+  );
   // F8(A3): 트래픽 입력(RPS)은 사용자(USER) 노드에만 있는 단일 출처라, 시뮬레이션 탭은 이 값을
   // 읽기 전용으로 받아쓰고 "사용자 노드에서 수정" 링크만 제공한다(자체 RPS 입력 필드 없음).
   const entryUserNode = useMemo(() => liveGraph.nodes.find((node) => node.type === "USER"), [liveGraph.nodes]);
@@ -290,6 +314,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
       onGoToExperiment={handleGoToExperiment}
       onUpdateEntryTraffic={handleUpdateEntryTraffic}
       onUpdateEdgeTraffic={handleUpdateEdgeTraffic}
+      onUpdateIamBlockedTargets={handleUpdateIamBlockedTargets}
       onUpdateUsageBasedCostSettings={handleUpdateUsageBasedCostSettings}
       onUpdateCapacitySettings={handleUpdateCapacitySettings}
       onUpdateRedundancySettings={handleUpdateRedundancySettings}
@@ -410,7 +435,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
             problemNodeIds={problemNodeIds}
             exportContainerRef={exportContainerRef}
             colorMode={theme}
-            highlightedEdgeIds={trafficPathEdgeIds}
+            highlightedEdgeIds={highlightedEdgeIds}
             blockedEdgeIds={blockedEdgeIds}
             showTrafficFlow={showTrafficFlow}
             onToggleTrafficFlow={() => setShowTrafficFlow((prev) => !prev)}
