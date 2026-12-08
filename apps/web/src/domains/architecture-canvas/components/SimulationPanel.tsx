@@ -11,6 +11,15 @@ import { useDeleteSimulationRun, useFailureScenarios, useRunSimulation, useSimul
 const SECONDS_PER_DAY = 86_400;
 const MAX_COMPARE_SELECTION = 2;
 
+/**
+ * 0단계: estimatedAvailabilityPercent를 이 패널 세 곳(실행 기록 목록/비교/상세)에서 각자
+ * `.toFixed(3)`·`.toFixed(2)`로 따로 불러서 "100.00% vs 100.000%"처럼 같은 값이 다르게 보이던
+ * 문제 — 셋 다 이 함수로 통일한다(가용성은 소수점 아래가 중요해서 3자리를 기준으로 삼는다).
+ */
+function formatAvailabilityPercent(percent: number): string {
+  return percent.toFixed(3);
+}
+
 /** B9: 초 단위 raw 입력("2592000") 대신 의미가 바로 와닿는 기간 단위로 고르게 한다. */
 const OBSERVATION_PERIOD_OPTIONS = [
   { label: "1일", seconds: SECONDS_PER_DAY },
@@ -307,7 +316,7 @@ export function SimulationPanel({
                 <td className="p-2 text-gray-500 dark:text-gray-400">추정 가용성</td>
                 {selectedRuns.map((run) => (
                   <td key={run.id} className="p-2 text-gray-700 dark:text-gray-200">
-                    {run.estimatedAvailabilityPercent.toFixed(3)}%
+                    {formatAvailabilityPercent(run.estimatedAvailabilityPercent)}%
                   </td>
                 ))}
               </tr>
@@ -457,7 +466,7 @@ export function SimulationPanel({
                 : "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
             }`}
           >
-            추정 가용성 {result.estimatedAvailabilityPercent.toFixed(3)}% (목표 {result.input.targetAvailability}%)
+            추정 가용성 {formatAvailabilityPercent(result.estimatedAvailabilityPercent)}% (목표 {result.input.targetAvailability}%)
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -533,7 +542,7 @@ export function SimulationPanel({
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-0.5">
                       <span className="flex items-center gap-1 text-gray-700 dark:text-gray-200">
-                        {run.estimatedAvailabilityPercent.toFixed(2)}%
+                        {formatAvailabilityPercent(run.estimatedAvailabilityPercent)}%
                         <span className={meetsTarget ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>
                           {meetsTarget ? "✓ 충족" : "▲ 미달"}
                         </span>

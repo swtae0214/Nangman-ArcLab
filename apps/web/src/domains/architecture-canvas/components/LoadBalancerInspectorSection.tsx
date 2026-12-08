@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMonthlyCostUsd } from "../node-cost";
 import type { SelectedElementInfo } from "../types";
 import { computeAlbCost, DEFAULT_ALB_REQUESTS_PER_CONNECTION } from "../usage-based-cost";
 
@@ -79,7 +80,7 @@ export function LoadBalancerInspectorSection({
             </div>
             <div className="mt-1 flex items-center justify-between border-t border-gray-100 pt-1 font-semibold text-gray-800 dark:border-gray-800 dark:text-gray-100">
               <span>월 예상 비용</span>
-              <span>${cost.monthlyCostUsd.toFixed(2)}</span>
+              <span>${formatMonthlyCostUsd(cost.monthlyCostUsd)}</span>
             </div>
             <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
               활성 연결·처리 데이터·규칙 평가 차원은 반영되지 않았어요 — 실제 비용은 이보다 높을 수 있어요.

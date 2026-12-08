@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { COMPONENT_META } from "../component-meta";
-import type { ArchitectureCostSummary, NodeCostLine } from "../node-cost";
+import { formatMonthlyCostUsd, type ArchitectureCostSummary, type NodeCostLine } from "../node-cost";
 
 /** 시안(H1)의 주색 — globals.css의 다른 색 토큰과는 별도로, 이 탭의 강조색으로만 쓴다. */
 const PRIMARY_COLOR = "#364FC7";
@@ -19,6 +19,11 @@ function cellKind(line: NodeCostLine): CellKind {
   if (line.monthlyCostUsd !== undefined) return "resolved";
   if (line.unresolvedReason === "needs-preset") return "needs-preset";
   return "needs-input";
+}
+
+/** 0단계: costFree 라인은 "계산 대상"이 아니라 분모/막대/그룹 전부에서 뺀다. */
+function isEligibleLine(line: NodeCostLine): boolean {
+  return !line.costFree;
 }
 
 /** 8칸(실제로는 lines.length칸) 막대 — 채움/점선 테두리/빗금 세 가지 "모양"으로 상태를 구분한다(색만으로 구분 금지). */
@@ -54,6 +59,51 @@ function CostGroup({ title, children }: { title: string; children: ReactNode }) 
   );
 }
 
+/**
+ * costFree 라인은 거의 다 같은 이유 문구를 공유해서(IAM/VPC/서브넷 등), 그걸 한 줄씩 다 풀어 쓰면
+ * "줄글"이 되어 한눈에 안 들어온다. 이유 문구별로 한 번만 설명을 보여주고, 그 아래 해당 노드들을
+ * 아이콘+이름 칩으로 나열해서 "어떤 리소스가 무료인지"를 스캔하기 쉽게 한다.
+ */
+function CostFreeGroup({ lines }: { lines: NodeCostLine[] }) {
+  const linesByNote = new Map<string, NodeCostLine[]>();
+  for (const line of lines) {
+    const note = line.costFreeNote ?? "";
+    const group = linesByNote.get(note) ?? [];
+    group.push(line);
+    linesByNote.set(note, group);
+  }
+
+  return (
+    <details className="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-700">
+      <summary className="cursor-pointer font-medium text-gray-600 dark:text-gray-300">
+        원래 요금이 없는 항목 · {lines.length}
+      </summary>
+      <div className="mt-2 flex flex-col gap-2">
+        {Array.from(linesByNote.entries()).map(([note, group]) => (
+          <div key={note}>
+            <p className="mb-1 text-[11px] text-gray-400 dark:text-gray-500">{note}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {group.map((line) => {
+                const Icon = COMPONENT_META[line.type].Icon;
+                return (
+                  <span
+                    key={line.nodeId}
+                    title={`${line.label} · ${COMPONENT_META[line.type].label}`}
+                    className="flex max-w-[140px] items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                  >
+                    <Icon size={12} />
+                    <span className="truncate">{line.label}</span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function ResolvedRow({
   line,
   onToggleAlbPartialCost,
@@ -75,7 +125,7 @@ function ResolvedRow({
         </p>
       </div>
       <span className="flex shrink-0 items-center gap-1.5">
-        <span className="font-medium text-gray-700 dark:text-gray-200">월 ${line.monthlyCostUsd!.toFixed(2)}</span>
+        <span className="font-medium text-gray-700 dark:text-gray-200">월 ${formatMonthlyCostUsd(line.monthlyCostUsd!)}</span>
         {line.isPartial && line.type === "LOAD_BALANCER" && (
           <button
             type="button"
@@ -138,16 +188,15 @@ export function CostPanel({
   onToggleAlbPartialCost: (nodeId: string, next: boolean) => void;
 }) {
   if (!summary || summary.lines.length === 0) {
-    return (
-      <p className="p-3 text-xs text-gray-400 dark:text-gray-500">
-        아직 비용을 추정할 수 있는 컴포넌트(웹 서버/DB/캐시/로드밸런서/CDN)가 없어요.
-      </p>
-    );
+    return <p className="p-3 text-xs text-gray-400 dark:text-gray-500">캔버스에 컴포넌트를 추가하면 여기에 비용이 표시돼요.</p>;
   }
 
-  const resolvedLines = summary.lines.filter((line) => line.monthlyCostUsd !== undefined);
-  const needsPresetLines = summary.lines.filter((line) => line.unresolvedReason === "needs-preset");
-  const needsInputLines = summary.lines.filter((line) => line.unresolvedReason === "needs-input");
+  const eligibleLines = summary.lines.filter(isEligibleLine);
+  const costFreeLines = summary.lines.filter((line) => line.costFree);
+  const resolvedLines = eligibleLines.filter((line) => line.monthlyCostUsd !== undefined);
+  const needsPresetLines = eligibleLines.filter((line) => line.unresolvedReason === "needs-preset");
+  const needsInputLines = eligibleLines.filter((line) => line.unresolvedReason === "needs-input");
+  const notSupportedLines = eligibleLines.filter((line) => line.unresolvedReason === "not-supported");
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3 dark:bg-gray-900">
@@ -161,19 +210,22 @@ export function CostPanel({
           )}
         </div>
         <p className="mt-1 text-2xl font-semibold" style={{ color: PRIMARY_COLOR }}>
-          ${summary.totalMonthlyCostUsd.toFixed(2)}
+          ${formatMonthlyCostUsd(summary.totalMonthlyCostUsd)}
           {summary.isLowerBound && <span className="ml-1 text-sm font-normal text-gray-500 dark:text-gray-400">이상</span>}
+        </p>
+        <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+          계산 대상 {summary.eligibleCount}개 중 {summary.resolvedCount}개 반영
         </p>
 
         <div className="mt-2 flex gap-0.5">
-          {summary.lines.map((line) => (
+          {eligibleLines.map((line) => (
             <CostBarCell key={line.nodeId} line={line} />
           ))}
         </div>
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-gray-500 dark:text-gray-400">
           <span>■ 반영 {resolvedLines.length}</span>
           <span>▫ 프리셋 필요 {needsPresetLines.length}</span>
-          <span>▦ 준비 중 {needsInputLines.length}</span>
+          <span>▦ 준비 중 {needsInputLines.length + notSupportedLines.length}</span>
         </div>
 
         <p className="mt-2 text-[11px] text-gray-400 dark:text-gray-500">
@@ -215,12 +267,22 @@ export function CostPanel({
         </CostGroup>
       )}
 
+      {notSupportedLines.length > 0 && (
+        <CostGroup title={`가격 계산을 아직 지원하지 않아요 · ${notSupportedLines.length}`}>
+          {notSupportedLines.map((line) => (
+            <UnresolvedRow key={line.nodeId} line={line} />
+          ))}
+        </CostGroup>
+      )}
+
       <details className="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-700">
         <summary className="cursor-pointer font-medium text-gray-600 dark:text-gray-300">계산에 안 들어간 항목</summary>
         <p className="mt-1 text-gray-400 dark:text-gray-500">
           스토리지·IOPS, 데이터 전송(인터넷 아웃바운드 외), NAT 게이트웨이 요금은 아직 반영되지 않았어요.
         </p>
       </details>
+
+      {costFreeLines.length > 0 && <CostFreeGroup lines={costFreeLines} />}
 
       {summary.assumptionUserNodeId && (
         <div className="rounded-lg border border-dashed border-gray-300 p-2 text-[11px] text-gray-500 dark:border-gray-600 dark:text-gray-400">

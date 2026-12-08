@@ -2,6 +2,14 @@ import type { ComponentPresetCatalogItem, ComponentType } from "@nangman/shared-
 import type { FlowNode } from "./types";
 import { computeAlbCost, computeCdnCost, DEFAULT_ALB_REQUESTS_PER_CONNECTION, DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB } from "./usage-based-cost";
 
+/**
+ * 0단계: 비용 표시가 CostPanel/LeafNode/헤더 배지 세 곳에서 각자 `.toFixed(2)`를 불러서 큰 금액이
+ * "$49218.85"처럼 천 단위 구분 없이 보이던 문제 — 금액을 보여주는 곳은 전부 이 함수 하나로 통일한다.
+ */
+export function formatMonthlyCostUsd(amountUsd: number): string {
+  return amountUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 /** 5단계 큐잉 엔진이 M/M/c 계산 대상으로 삼는, 프리셋(인스턴스 크기)을 직접 고를 수 있는 타입. */
 export const PRESET_SELECTABLE_TYPES: ComponentType[] = ["WEB_SERVER", "DB_PRIMARY", "DB_REPLICA", "CACHE"];
 
@@ -9,11 +17,41 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = ["WEB_SERVER", "DB_PRIMA
 export const COST_RELEVANT_TYPES: ComponentType[] = [...PRESET_SELECTABLE_TYPES, "LOAD_BALANCER", "CDN"];
 
 /**
- * F5: monthlyCostUsd가 없을 때, 비용 탭이 "프리셋을 고르면 계산돼요" 그룹과 "가격 데이터가 아직
- * 없어요" 그룹을 나눠서 보여주기 위한 이유 코드. 타입을 하드코딩해서 나누지 않고 "왜 못 구했는지"로
- * 나누는 이유: CDN도 입구 노드에 평균 응답 크기만 채우면 계산되는 등, 타입만으로는 못 가른다.
+ * 0단계(비용 커버리지 표시): AWS가 이 리소스 자체에는 원래 요금을 부과하지 않는 타입 — "아직 가격을
+ * 못 구했다"(미지원)와는 다르다. 비용 탭의 "계산 대상 N개 중 M개 반영" 분모에서 제외한다. ECS는
+ * 서비스 자체는 무료지만 하위 컴퓨트(EC2/Fargate)에서 과금되기 때문에 여기 포함한다.
  */
-export type CostUnresolvedReason = "needs-preset" | "needs-input";
+export const COST_FREE_TYPES: ComponentType[] = [
+  "USER",
+  "AUTO_SCALING_GROUP",
+  "MULTI_AZ_GROUP",
+  "MULTI_REGION_GROUP",
+  "GENERIC_GROUP",
+  "REGION",
+  "AWS_CLOUD",
+  "VPC",
+  "PUBLIC_SUBNET",
+  "PRIVATE_SUBNET",
+  "AVAILABILITY_ZONE",
+  "CORPORATE_DATACENTER",
+  "INTERNET_GATEWAY",
+  "TARGET_GROUP",
+  "ECS_SERVICE",
+  "IAM",
+  "TEXT_BOX",
+  "CLOUDFORMATION",
+  "ELASTIC_BEANSTALK",
+  "ECS",
+];
+
+/**
+ * F5: monthlyCostUsd가 없을 때, 비용 탭이 "프리셋을 고르면 계산돼요"/"가격 데이터가 아직 없어요"/
+ * "아직 지원하지 않음" 세 그룹으로 나눠서 보여주기 위한 이유 코드. 타입을 하드코딩해서 나누지 않고
+ * "왜 못 구했는지"로 나누는 이유: CDN도 입구 노드에 평균 응답 크기만 채우면 계산되는 등, 타입만으로는
+ * 못 가른다. "not-supported"는 0단계에서 추가 — COST_RELEVANT_TYPES에 아직 없는 타입(Lambda,
+ * DynamoDB, S3 등)이 여기 해당한다.
+ */
+export type CostUnresolvedReason = "needs-preset" | "needs-input" | "not-supported";
 
 export interface NodeCostLine {
   nodeId: string;
@@ -30,6 +68,10 @@ export interface NodeCostLine {
   unresolvedReason?: CostUnresolvedReason;
   /** unresolvedReason이 있을 때, 그 이유를 한 줄로 — 행에 그대로 표시한다. */
   unresolvedNote?: string;
+  /** true면 이 타입은 AWS가 원래 요금을 부과하지 않는다 — "계산 대상" 분모·막대·총합에서 전부 뺀다. */
+  costFree?: boolean;
+  /** costFree일 때 그 이유를 한 줄로 — 행에 그대로 표시한다. */
+  costFreeNote?: string;
 }
 
 export interface ArchitectureCostSummary {
@@ -37,8 +79,13 @@ export interface ArchitectureCostSummary {
   totalMonthlyCostUsd: number;
   /** true면 totalMonthlyCostUsd가 "최소(하한값)"다 — 라인 중 하나라도 미반영이거나 일부만 반영됐을 때. */
   isLowerBound: boolean;
-  /** monthlyCostUsd가 있는(완전 반영 + 일부 반영 포함) 라인 수 — "N/M 반영" 배지의 분자. 분모는 lines.length. */
+  /** monthlyCostUsd가 있는(완전 반영 + 일부 반영 포함) 라인 수 — "N개 중 M개 반영" 배지의 분자. */
   resolvedCount: number;
+  /**
+   * 0단계: "계산 대상" 분모 — costFree 타입을 뺀 라인 수(= lines.length - costFree 라인 수). 비용 탭이
+   * "계산 대상 {eligibleCount}개 중 {resolvedCount}개 반영"으로 쓴다.
+   */
+  eligibleCount: number;
   /** 가격 데이터의 대표 기준일(ISO)·리전 — 비용 탭 하단 각주("가격 기준일 ...")에 쓴다. */
   pricingFetchedAt?: string;
   pricingRegion?: string;
@@ -103,7 +150,13 @@ function computeUsageBasedOutcome(node: FlowNode, nodes: FlowNode[], rpsByNodeId
   return { unresolvedReason: "needs-input", unresolvedNote: "가격 데이터가 아직 없어요" };
 }
 
-/** 캔버스 전체의 비용 탭/헤더 배지가 공통으로 쓰는 집계 — 과금 대상 타입만 모아 합계와 라인별 상세를 만든다. */
+/** 0단계: costFree 라인에 붙일 안내 문구 — ECS만 "하위 컴퓨트에서 계산"으로 따로 설명한다. */
+function costFreeNoteFor(type: ComponentType): string {
+  if (type === "ECS") return "ECS 자체 요금 없음 · 하위 컴퓨트(EC2/Fargate)에서 계산돼요";
+  return "AWS가 이 리소스 자체에는 별도 요금을 부과하지 않아요";
+}
+
+/** 캔버스 전체의 비용 탭/헤더 배지가 공통으로 쓰는 집계 — costFree를 뺀 전체 노드를 대상으로 합계와 라인별 상세를 만든다. */
 export function summarizeArchitectureCost(
   nodes: FlowNode[],
   presets: ComponentPresetCatalogItem[],
@@ -113,10 +166,36 @@ export function summarizeArchitectureCost(
   const lines: NodeCostLine[] = [];
   let totalMonthlyCostUsd = 0;
   let resolvedCount = 0;
+  let eligibleCount = 0;
   let isLowerBound = false;
 
   for (const node of nodes) {
-    if (!node.type || !COST_RELEVANT_TYPES.includes(node.type)) continue;
+    if (!node.type) continue;
+
+    if (COST_FREE_TYPES.includes(node.type)) {
+      lines.push({
+        nodeId: node.id,
+        label: node.data.label,
+        type: node.type,
+        costFree: true,
+        costFreeNote: costFreeNoteFor(node.type),
+      });
+      continue;
+    }
+
+    eligibleCount += 1;
+
+    if (!COST_RELEVANT_TYPES.includes(node.type)) {
+      lines.push({
+        nodeId: node.id,
+        label: node.data.label,
+        type: node.type,
+        unresolvedReason: "not-supported",
+        unresolvedNote: "이 타입은 아직 비용 계산을 지원하지 않아요",
+      });
+      isLowerBound = true;
+      continue;
+    }
 
     let outcome: CostOutcome;
     let presetDisplayName: string | undefined;
@@ -163,6 +242,7 @@ export function summarizeArchitectureCost(
     totalMonthlyCostUsd: Math.round(totalMonthlyCostUsd * 100) / 100,
     isLowerBound,
     resolvedCount,
+    eligibleCount,
     pricingFetchedAt: pricingSample?.pricingFetchedAt,
     pricingRegion: pricingSample?.awsRegion,
     assumptionUserNodeId: userNode?.id,

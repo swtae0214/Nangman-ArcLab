@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMonthlyCostUsd } from "../node-cost";
 import { DEFAULT_CDN_CACHE_HIT_RATIO_PERCENT } from "../traffic-rps";
 import type { SelectedElementInfo } from "../types";
 import { computeCdnCost, DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB } from "../usage-based-cost";
@@ -79,7 +80,7 @@ export function CdnInspectorSection({
               </div>
               <div className="mt-1 flex items-center justify-between border-t border-gray-100 pt-1 font-semibold text-gray-800 dark:border-gray-800 dark:text-gray-100">
                 <span>월 예상 비용</span>
-                <span>${cost.monthlyCostUsd.toFixed(2)}</span>
+                <span>${formatMonthlyCostUsd(cost.monthlyCostUsd)}</span>
               </div>
               <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
                 대한민국 포함 요금 구간 기준(종량제, 정액 요금제 제외)이에요.

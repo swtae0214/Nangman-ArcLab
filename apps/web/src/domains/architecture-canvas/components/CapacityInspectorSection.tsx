@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useComponentPresets, useNodeCapacityPreview } from "../hooks/useCapacityCalculator";
+import { formatMonthlyCostUsd } from "../node-cost";
 import type { SelectedElementInfo } from "../types";
 
 const DEBOUNCE_MS = 300;
@@ -103,7 +104,7 @@ export function CapacityInspectorSection({
         {monthlyCostUsd !== undefined && (
           <div className="mt-1 flex items-center justify-between border-t border-gray-100 pt-1 text-xs font-semibold text-gray-800 dark:border-gray-800 dark:text-gray-100">
             <span>월 예상 비용({instanceCount}대)</span>
-            <span>${monthlyCostUsd.toFixed(2)}</span>
+            <span>${formatMonthlyCostUsd(monthlyCostUsd)}</span>
           </div>
         )}
       </div>

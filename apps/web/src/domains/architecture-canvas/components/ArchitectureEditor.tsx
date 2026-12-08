@@ -10,7 +10,7 @@ import { useArchitectureEditor } from "../hooks/useArchitectureEditor";
 import { useResizableWidth } from "../hooks/useResizableWidth";
 import { useValidation } from "../hooks/useValidation";
 import { useRunSimulation } from "../hooks/useSimulation";
-import type { ArchitectureCostSummary } from "../node-cost";
+import { formatMonthlyCostUsd, type ArchitectureCostSummary } from "../node-cost";
 import { computeTrafficFlowEdges } from "../traffic-path";
 import { SEVERITY_ICON, SEVERITY_LABEL, SEVERITY_PILL_STYLE, summarizeValidationResults } from "../validation-style";
 import type { SelectedElementInfo } from "../types";
@@ -399,7 +399,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
                   }
                   className="flex items-center gap-1 rounded bg-gray-50 px-1.5 py-0.5 text-[11px] font-medium text-gray-600 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
                 >
-                  🗄 월 {costSummary.isLowerBound ? "최소 " : ""}${costSummary.totalMonthlyCostUsd.toFixed(2)}
+                  🗄 월 {costSummary.isLowerBound ? "최소 " : ""}${formatMonthlyCostUsd(costSummary.totalMonthlyCostUsd)}
                   {costSummary.isLowerBound && ` · ${costSummary.resolvedCount}/${costSummary.lines.length} 반영`}
                 </button>
               )}

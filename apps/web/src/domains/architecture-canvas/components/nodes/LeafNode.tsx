@@ -2,7 +2,7 @@ import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from "@xy
 import { COMPONENT_META, LEAF_MIN_HEIGHT, LEAF_MIN_WIDTH } from "../../component-meta";
 import { useComponentPresets } from "../../hooks/useCapacityCalculator";
 import { useIamBlockedCountByNodeId } from "../../iam-blocked-context";
-import { PRESET_SELECTABLE_TYPES } from "../../node-cost";
+import { formatMonthlyCostUsd, PRESET_SELECTABLE_TYPES } from "../../node-cost";
 import { useNodeCostLine, useShowNodeCost } from "../../node-cost-context";
 import { useProblemNodeIds } from "../../problem-nodes-context";
 import { useIsReadOnly } from "../../read-only-context";
@@ -108,7 +108,7 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
           <span>차단 {iamBlockedCount}</span>
         </div>
       )}
-      {(trafficRps !== undefined || (showNodeCost && costLine)) && (
+      {(trafficRps !== undefined || (showNodeCost && costLine && !costLine.costFree)) && (
         <div
           className={`absolute left-1/2 top-full z-10 flex -translate-x-1/2 flex-col items-center gap-0.5 ${showIamBadge ? "mt-6" : "mt-1"}`}
         >
@@ -117,7 +117,7 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
               {Math.round(trafficRps)}
             </div>
           )}
-          {showNodeCost && costLine && (
+          {showNodeCost && costLine && !costLine.costFree && (
             <div
               title={costLine.monthlyCostUsd === undefined ? costLine.unresolvedNote : costLine.partialNote}
               className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium shadow-sm ${
@@ -126,7 +126,7 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
                   : "border-dashed border-gray-400 bg-white text-gray-400 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-500"
               }`}
             >
-              {costLine.monthlyCostUsd !== undefined ? `월 $${costLine.monthlyCostUsd.toFixed(2)}` : "미반영"}
+              {costLine.monthlyCostUsd !== undefined ? `월 $${formatMonthlyCostUsd(costLine.monthlyCostUsd)}` : "미반영"}
             </div>
           )}
         </div>
