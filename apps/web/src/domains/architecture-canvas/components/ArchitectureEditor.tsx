@@ -119,6 +119,8 @@ export function ArchitectureEditor({ id }: { id: string }) {
         albConnectionReuse?: boolean;
         albRequestsPerConnection?: number;
         albAcceptPartialCost?: boolean;
+        fargateVcpu?: number;
+        fargateMemoryGb?: number;
       },
     ) => {
       canvasRef.current?.updateUsageBasedCostSettings(nodeId, patch);

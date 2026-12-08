@@ -1,15 +1,23 @@
 import type { ArchitectureGraph, ComponentPresetCatalogItem } from '@nangman/shared-types';
 import {
+  COST_RELEVANT_TYPES as COST_RELEVANT_TYPES_LIST,
   computeAlbCost,
   computeCdnCost,
+  computeFargateCost,
   computeNodeRps,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  PRESET_SELECTABLE_TYPES as PRESET_SELECTABLE_TYPES_LIST,
 } from '@nangman/shared-types';
 
-/** 과금 대상(프리셋을 고를 수 있거나 앞으로 고를 수 있게 될) 타입 — apps/web의 node-cost.ts와 같은 목록. */
-export const COST_RELEVANT_TYPES = new Set(['WEB_SERVER', 'DB_PRIMARY', 'DB_REPLICA', 'CACHE', 'LOAD_BALANCER', 'CDN']);
-const PRESET_SELECTABLE_TYPES = new Set(['WEB_SERVER', 'DB_PRIMARY', 'DB_REPLICA', 'CACHE']);
+/**
+ * 2단계: 과금 대상 목록을 packages/shared-types/component-tiers.ts에서 가져온다 — 전에는 이 목록을
+ * apps/web의 node-cost.ts와 따로 하드코딩해서 들고 있다가, 1단계에서 Aurora 등 A1 타입을 node-cost.ts
+ * 쪽에만 추가하고 여기는 빠뜨린 적이 있다(Cost 탭엔 비용이 보이는데 시뮬레이션/What-if 추정에는
+ * $0으로 빠지는 불일치 — 2단계에서 발견 후 수정). 이제 한 곳에서만 관리해서 다시 어긋나지 않는다.
+ */
+export const COST_RELEVANT_TYPES = new Set(COST_RELEVANT_TYPES_LIST);
+const PRESET_SELECTABLE_TYPES = new Set(PRESET_SELECTABLE_TYPES_LIST);
 
 /**
  * 그래프(현재 그래프, 과거 스냅샷, 또는 "빼고 시험해 보기"의 가상 그래프)를 기준으로 월 예상
@@ -54,5 +62,17 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       if (albResult) total += albResult.monthlyCostUsd;
     }
   }
+
+  // 2단계: FARGATE는 RPS가 아니라 vCPU/메모리 조합 기준 과금이라 위의 rps 루프와는 별개로 더한다.
+  for (const node of graph.nodes) {
+    if (node.type !== 'FARGATE') continue;
+    if (node.data.fargateVcpu === undefined || node.data.fargateMemoryGb === undefined) continue;
+    total += computeFargateCost({
+      vcpu: node.data.fargateVcpu,
+      memoryGb: node.data.fargateMemoryGb,
+      taskCount: node.data.instanceCount ?? 1,
+    }).monthlyCostUsd;
+  }
+
   return Math.round(total * 100) / 100;
 }

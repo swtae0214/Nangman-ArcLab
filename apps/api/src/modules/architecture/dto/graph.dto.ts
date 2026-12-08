@@ -79,6 +79,15 @@ export class NodeDataDto {
   @IsOptional()
   @IsNumber()
   queueConsumerThroughputRps?: number;
+
+  // 2단계: FARGATE 전용 — 태스크당 vCPU 수 / 메모리(GB).
+  @IsOptional()
+  @IsNumber()
+  fargateVcpu?: number;
+
+  @IsOptional()
+  @IsNumber()
+  fargateMemoryGb?: number;
 }
 
 export class GraphNodeDto {

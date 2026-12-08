@@ -8,7 +8,7 @@ import {
   DEFAULT_LEAF_WIDTH,
   LOGICAL_GROUP_TYPES,
 } from "./component-meta";
-import { sortParentsBeforeChildren } from "./containment";
+import { sanitizeStaleGroupChildren, sortParentsBeforeChildren } from "./containment";
 
 const LOGICAL_GROUP_TYPE_SET = new Set<ComponentType>(LOGICAL_GROUP_TYPES);
 
@@ -42,6 +42,10 @@ export interface FlowNodeData extends Record<string, unknown> {
   instanceCount?: number;
   /** 13단계: APP_RUNNER 전용 — App Runner 자체 오토스케일링의 최소 인스턴스 수(min size). */
   appRunnerMinInstanceCount?: number;
+  /** 2단계: FARGATE 전용 — 태스크당 vCPU 수. */
+  fargateVcpu?: number;
+  /** 2단계: FARGATE 전용 — 태스크당 메모리(GB). */
+  fargateMemoryGb?: number;
   /** 13단계: SQS/Kinesis Data Streams 전용 — 컨슈머가 초당 처리할 수 있는 메시지(레코드) 수. */
   queueConsumerThroughputRps?: number;
   /** 15단계: IAM 전용 — 이 역할이 차단한 리소스 노드 id 목록. 없으면 전체 허용. */
@@ -114,6 +118,10 @@ export interface SelectedElementInfo {
   instanceCount?: number;
   /** 13단계: APP_RUNNER 노드일 때만 값이 있다 — 최소 인스턴스 수. */
   appRunnerMinInstanceCount?: number;
+  /** 2단계: FARGATE 노드일 때만 값이 있다 — 태스크당 vCPU 수. */
+  fargateVcpu?: number;
+  /** 2단계: FARGATE 노드일 때만 값이 있다 — 태스크당 메모리(GB). */
+  fargateMemoryGb?: number;
   /** 13단계: SQS/Kinesis Data Streams 노드일 때만 값이 있다 — 컨슈머 처리 능력(초당 메시지/레코드 수). */
   queueConsumerThroughputRps?: number;
   /**
@@ -139,7 +147,10 @@ export interface SelectedElementInfo {
 
 /** 저장된 그래프(shared-types)를 React Flow가 다룰 수 있는 노드/엣지 배열로 변환한다. */
 export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edges: FlowEdge[] } {
-  const nodes: FlowNode[] = graph.nodes.map((node) => {
+  // 2단계: FARGATE처럼 과거엔 그룹이었다가 나중에 리프로 바뀐 타입 밑에 저장돼 있던 자식이
+  // 있으면, 변환하기 전에 먼저 정리한다(containment.ts의 sanitizeStaleGroupChildren 참고).
+  const sanitizedGraphNodes = sanitizeStaleGroupChildren(graph.nodes);
+  const nodes: FlowNode[] = sanitizedGraphNodes.map((node) => {
     const meta = COMPONENT_META[node.type];
     return {
       id: node.id,

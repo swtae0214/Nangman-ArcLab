@@ -42,6 +42,32 @@ export const DATA_COMPONENT_TYPES: ComponentType[] = [
 ];
 
 /**
+ * 1단계: 비용 탭/백엔드 비용 추정이 "프리셋(인스턴스 타입)을 고르면 고정 시간당 요금"으로 계산하는
+ * 타입. apps/web의 node-cost.ts와 apps/api의 cost.util.ts가 각자 이 목록을 하드코딩해서 따로
+ * 들고 있다가, 1단계에서 Aurora 등 A1 타입을 추가할 때 apps/web만 갱신하고 apps/api(시뮬레이션/
+ * What-if가 쓰는 비용 추정)는 빠뜨린 적이 있다(2단계에서 발견) — 이제 한 곳에서만 관리한다.
+ */
+export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
+  "WEB_SERVER",
+  "DB_PRIMARY",
+  "DB_REPLICA",
+  "CACHE",
+  "AURORA",
+  "AURORA_REPLICA",
+  "DOCUMENT_DB",
+  "DOCUMENT_DB_REPLICA",
+  "REDSHIFT",
+  "OPENSEARCH",
+];
+
+/**
+ * 실제로 AWS 요금이 붙는(=프리셋을 고를 수 있거나, CDN/LOAD_BALANCER처럼 사용량 기반으로 계산되는)
+ * 컴포넌트 타입 — 비용 탭의 "계산 대상"과 백엔드 비용 추정이 공통으로 쓰는 허용 목록. 2단계에서
+ * FARGATE(usage-based: vCPU-시간 + GB-시간)를 추가했다.
+ */
+export const COST_RELEVANT_TYPES: ComponentType[] = [...PRESET_SELECTABLE_TYPES, "LOAD_BALANCER", "CDN", "FARGATE"];
+
+/**
  * ASG-001(최소 2대 이상 이중화)을 적용할 수 있는 타입 — "실제로 AWS EC2 Auto Scaling Group을
  * 쓰는 서비스"만 넣었다. Fargate(ASG 자체가 없음, ECS 서비스의 태스크 수로 스케일링)와
  * App Runner(자체 동시성 기반 스케일링)는 진짜 ASG가 아니라서 뺐다 — 이 둘의 이중화 체크는

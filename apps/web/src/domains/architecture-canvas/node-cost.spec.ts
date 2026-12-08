@@ -66,6 +66,43 @@ describe("summarizeArchitectureCost — 1단계(A1): Aurora/DocumentDB/Redshift/
   });
 });
 
+describe("summarizeArchitectureCost — 2단계: FARGATE", () => {
+  it("vCPU·메모리를 고르면 vCPU-시간/GB-시간 두 구성요소로 계산되고, 퍼블릭 IPv4·임시 스토리지 미반영 안내가 붙는다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2, instanceCount: 2 })],
+      PRESETS,
+    );
+    const line = summary.lines[0]!;
+
+    expect(line.unresolvedReason).toBeUndefined();
+    expect(line.components).toHaveLength(2);
+    expect(line.components!.map((component) => component.label)).toEqual(["vCPU-시간", "GB-시간"]);
+    expect(line.monthlyCostUsd).toBeCloseTo(line.components!.reduce((sum, component) => sum + component.subtotalUsd, 0), 5);
+    expect(line.excludedItemsNote).toContain("퍼블릭 IPv4");
+  });
+
+  it("vCPU나 메모리를 아직 안 골랐으면 needs-input이다", () => {
+    const summary = summarizeArchitectureCost([node("fg1", "FARGATE")], PRESETS);
+    expect(summary.lines[0]!.unresolvedReason).toBe("needs-input");
+  });
+
+  it("ECS(costFree)와 FARGATE가 같이 있어도 이중계산되지 않는다 — 총합은 FARGATE 비용만큼만 늘어난다", () => {
+    const fargateOnly = summarizeArchitectureCost(
+      [node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2 })],
+      PRESETS,
+    );
+    const ecsPlusFargate = summarizeArchitectureCost(
+      [node("ecs1", "ECS"), node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2 })],
+      PRESETS,
+    );
+
+    expect(ecsPlusFargate.totalMonthlyCostUsd).toBe(fargateOnly.totalMonthlyCostUsd);
+    const ecsLine = ecsPlusFargate.lines.find((line) => line.nodeId === "ecs1")!;
+    expect(ecsLine.costFree).toBe(true);
+    expect(ecsLine.monthlyCostUsd).toBeUndefined();
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: costFree 분류", () => {
   it("costFree 타입(VPC)은 lines에 들어가지만 eligibleCount·총합·막대에서는 빠진다", () => {
     const nodes = [node("vpc1", "VPC"), node("web1", "WEB_SERVER", { label: "Web", presetCode: "ec2-t3-medium" })];

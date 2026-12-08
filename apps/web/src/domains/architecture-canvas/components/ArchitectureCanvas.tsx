@@ -109,6 +109,8 @@ export interface ArchitectureCanvasHandle {
       albConnectionReuse?: boolean;
       albRequestsPerConnection?: number;
       albAcceptPartialCost?: boolean;
+      fargateVcpu?: number;
+      fargateMemoryGb?: number;
     },
   ) => void;
   /** F4: 프리셋 선택 가능 타입의 인스턴스 수를 우측 패널(용량 섹션)에서 바로 고칠 수 있게 해주는 통로. */
@@ -781,6 +783,9 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
         ? { presetCode: node.data.presetCode, instanceCount: node.data.instanceCount }
         : {}),
       ...(node.type === "APP_RUNNER" ? { appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount } : {}),
+      ...(node.type === "FARGATE"
+        ? { fargateVcpu: node.data.fargateVcpu, fargateMemoryGb: node.data.fargateMemoryGb, instanceCount: node.data.instanceCount }
+        : {}),
       ...(node.type === "SQS" || node.type === "KINESIS_DATA_STREAMS"
         ? { queueConsumerThroughputRps: node.data.queueConsumerThroughputRps }
         : {}),

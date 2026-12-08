@@ -146,3 +146,75 @@ export function computeCdnCost(input: CdnCostInput): CdnCostResult {
     monthlyCostUsd: Math.round((requestCostUsd + transferCostUsd) * 100) / 100,
   };
 }
+
+// ── Fargate (AWS Fargate — ECS/EKS 서버리스 컴퓨트) ────────────────────────────
+
+/**
+ * 2단계: Fargate는 프리셋 카탈로그(인스턴스 타입)가 아니라 vCPU/메모리를 각자 고르는 방식이라
+ * usage-based-cost.ts에 둔다. 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-08,
+ * us-east-1, Linux/X86_64, 리전 "US East (N. Virginia)", servicecode "AmazonECS",
+ * usagetype "USE1-Fargate-vCPU-Hours:perCPU"/"USE1-Fargate-GB-Hours"). 출처:
+ * https://aws.amazon.com/fargate/pricing/
+ */
+export const FARGATE_VCPU_HOURLY_USD = 0.0404800000;
+export const FARGATE_GB_HOURLY_USD = 0.0044450000;
+const FARGATE_HOURS_PER_MONTH = 730;
+
+/**
+ * AWS 공식 문서의 Fargate 태스크 크기 표(Linux/X86_64 기준) — vCPU별로 고를 수 있는 메모리 범위.
+ * 출처: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-cpu-memory-error.html
+ */
+export const FARGATE_VALID_COMBOS: { vcpu: number; minMemoryGb: number; maxMemoryGb: number; memoryStepGb: number }[] = [
+  { vcpu: 0.25, minMemoryGb: 0.5, maxMemoryGb: 2, memoryStepGb: 1 },
+  { vcpu: 0.5, minMemoryGb: 1, maxMemoryGb: 4, memoryStepGb: 1 },
+  { vcpu: 1, minMemoryGb: 2, maxMemoryGb: 8, memoryStepGb: 1 },
+  { vcpu: 2, minMemoryGb: 4, maxMemoryGb: 16, memoryStepGb: 1 },
+  { vcpu: 4, minMemoryGb: 8, maxMemoryGb: 30, memoryStepGb: 1 },
+  { vcpu: 8, minMemoryGb: 16, maxMemoryGb: 60, memoryStepGb: 4 },
+  { vcpu: 16, minMemoryGb: 32, maxMemoryGb: 120, memoryStepGb: 8 },
+];
+
+export const FARGATE_VALID_VCPU_OPTIONS: number[] = FARGATE_VALID_COMBOS.map((combo) => combo.vcpu);
+
+/** 고른 vCPU에서 고를 수 있는 메모리(GB) 목록 — 인스펙터의 메모리 드롭다운이 이 목록만 보여준다. */
+export function getFargateMemoryOptionsGb(vcpu: number): number[] {
+  const combo = FARGATE_VALID_COMBOS.find((candidate) => candidate.vcpu === vcpu);
+  if (!combo) return [];
+  const options: number[] = [];
+  for (let memoryGb = combo.minMemoryGb; memoryGb <= combo.maxMemoryGb; memoryGb += combo.memoryStepGb) {
+    options.push(Math.round(memoryGb * 100) / 100);
+  }
+  return options;
+}
+
+export function isValidFargateCombo(vcpu: number, memoryGb: number): boolean {
+  return getFargateMemoryOptionsGb(vcpu).includes(memoryGb);
+}
+
+export interface FargateCostInput {
+  vcpu: number;
+  memoryGb: number;
+  /** 이 설정으로 동시에 떠 있는 태스크 수. 기본값 1. */
+  taskCount: number;
+}
+
+export interface FargateCostResult {
+  vcpuMonthlyCostUsd: number;
+  memoryMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+/**
+ * 퍼블릭 IPv4(태스크당 시간당 $0.005, 2024-02부터 유료)와 임시 스토리지(ephemeral storage, 기본
+ * 20GB까지 무료)는 반영하지 않는다 — 호출하는 쪽(node-cost.ts)이 이 사실을 excludedItemsNote로
+ * 화면에 고정 문구로 보여줘야 한다.
+ */
+export function computeFargateCost(input: FargateCostInput): FargateCostResult {
+  const vcpuMonthlyCostUsd = input.vcpu * FARGATE_VCPU_HOURLY_USD * FARGATE_HOURS_PER_MONTH * input.taskCount;
+  const memoryMonthlyCostUsd = input.memoryGb * FARGATE_GB_HOURLY_USD * FARGATE_HOURS_PER_MONTH * input.taskCount;
+  return {
+    vcpuMonthlyCostUsd: Math.round(vcpuMonthlyCostUsd * 100) / 100,
+    memoryMonthlyCostUsd: Math.round(memoryMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round((vcpuMonthlyCostUsd + memoryMonthlyCostUsd) * 100) / 100,
+  };
+}

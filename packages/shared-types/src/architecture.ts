@@ -175,10 +175,20 @@ export interface GraphNode {
      */
     albAcceptPartialCost?: boolean;
     /**
-     * F4: 프리셋을 고를 수 있는 타입(WEB_SERVER/DB_PRIMARY/DB_REPLICA/CACHE) 전용 — 같은 프리셋을
-     * 몇 대 쓰는지. 용량 계산(M/M/c의 c)과 월 비용(프리셋 단가 × 이 값) 둘 다에 쓰인다. 기본값 1.
+     * F4: 프리셋을 고를 수 있는 타입(WEB_SERVER/DB_PRIMARY/DB_REPLICA/CACHE/1단계 A1 타입들) 전용 —
+     * 같은 프리셋을 몇 대 쓰는지. 용량 계산(M/M/c의 c)과 월 비용(프리셋 단가 × 이 값) 둘 다에 쓰인다.
+     * 2단계: FARGATE 전용으로는 "태스크 수"라는 의미로 재사용한다(프리셋이 아니라 vCPU/메모리
+     * 조합 단가 × 이 값). 기본값 1.
      */
     instanceCount?: number;
+    /**
+     * 2단계: FARGATE 전용 — 이 태스크에 할당한 vCPU 수. AWS Fargate가 허용하는 고정 조합
+     * (0.25/0.5/1/2/4/8/16 vCPU, 각각 정해진 메모리 범위)만 유효하다
+     * (usage-based-cost.ts의 FARGATE_VALID_COMBOS 참고).
+     */
+    fargateVcpu?: number;
+    /** 2단계: FARGATE 전용 — 이 태스크에 할당한 메모리(GB). fargateVcpu와 유효한 조합이어야 한다. */
+    fargateMemoryGb?: number;
     /**
      * 13단계: APP_RUNNER 전용 — App Runner 자체 오토스케일링 설정의 최소 인스턴스 수(min size).
      * ECS/Elastic Beanstalk처럼 "인스턴스 노드를 여러 개 그려서 ASG로 묶는" 방식이 아니라, App

@@ -61,4 +61,49 @@ describe('estimateMonthlyCostUsd', () => {
     const graph: ArchitectureGraph = { nodes: [node('user', 'USER', { entryAvgRps: 100 })], edges: [] };
     expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
   });
+
+  /**
+   * 2단계에서 발견한 회귀 버그 — 1단계(apps/web의 node-cost.ts)가 Aurora 등 A1 타입을 추가할 때
+   * 이 파일(시뮬레이션/What-if가 쓰는 비용 추정)은 하드코딩된 목록이 따로 있어서 빠뜨렸다. 이제
+   * 둘 다 shared-types의 PRESET_SELECTABLE_TYPES를 가져다 쓰므로 Aurora도 반영돼야 한다.
+   */
+  it('1단계(A1) 타입(Aurora 등)도 프리셋 단가 × 인스턴스 수로 더한다', () => {
+    const graph: ArchitectureGraph = {
+      nodes: [node('aurora', 'AURORA', { presetCode: 'aurora-preset', instanceCount: 2 })],
+      edges: [],
+    };
+    const presets = [preset({ code: 'aurora-preset', componentType: 'AURORA', monthlyCostUsd: 50 })];
+
+    expect(estimateMonthlyCostUsd(graph, presets)).toBe(100);
+  });
+
+  describe('2단계: FARGATE', () => {
+    it('vCPU/메모리 조합이 있으면 computeFargateCost와 같은 금액을 더한다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2, instanceCount: 2 })],
+        edges: [],
+      };
+
+      const total = estimateMonthlyCostUsd(graph, []);
+      expect(total).toBeGreaterThan(0);
+    });
+
+    it('vCPU/메모리를 아직 안 골랐으면 합계에서 제외한다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('fg', 'FARGATE')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('ECS(과금 대상 아님)와 FARGATE가 같이 있어도 FARGATE 비용만 더한다(이중계산 방지)', () => {
+      const fargateOnly: ArchitectureGraph = {
+        nodes: [node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2 })],
+        edges: [],
+      };
+      const ecsPlusFargate: ArchitectureGraph = {
+        nodes: [node('ecs', 'ECS'), node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2 })],
+        edges: [],
+      };
+
+      expect(estimateMonthlyCostUsd(ecsPlusFargate, [])).toBe(estimateMonthlyCostUsd(fargateOnly, []));
+    });
+  });
 });

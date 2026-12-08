@@ -1,6 +1,15 @@
+import { COST_RELEVANT_TYPES, PRESET_SELECTABLE_TYPES } from "@nangman/shared-types";
 import type { ComponentPresetCatalogItem, ComponentType } from "@nangman/shared-types";
 import type { FlowNode } from "./types";
-import { computeAlbCost, computeCdnCost, DEFAULT_ALB_REQUESTS_PER_CONNECTION, DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB } from "./usage-based-cost";
+import {
+  computeAlbCost,
+  computeCdnCost,
+  computeFargateCost,
+  DEFAULT_ALB_REQUESTS_PER_CONNECTION,
+  DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+} from "./usage-based-cost";
+
+export { COST_RELEVANT_TYPES, PRESET_SELECTABLE_TYPES };
 
 /**
  * 0단계: 비용 표시가 CostPanel/LeafNode/헤더 배지 세 곳에서 각자 `.toFixed(2)`를 불러서 큰 금액이
@@ -11,31 +20,18 @@ export function formatMonthlyCostUsd(amountUsd: number): string {
 }
 
 /**
- * 5단계 큐잉 엔진이 M/M/c 계산 대상으로 삼는, 프리셋(인스턴스 크기)을 직접 고를 수 있는 타입.
- * 1단계(A1)에서 Aurora/Aurora Replica/DocumentDB/DocumentDB Replica/Redshift/OpenSearch를
- * 추가했다 — 전부 "인스턴스 타입 하나 고르면 고정 시간당 요금"인 프로비저닝 모드만 다루고,
- * 서버리스 모드·스토리지·IOPS·백업 요금은 범위 밖이다(A1_EXCLUDED_ITEMS_NOTE). ECS는 자체 요금이
- * 없는 타입(COST_FREE_TYPES)이라 여기 포함하지 않는다.
+ * PRESET_SELECTABLE_TYPES/COST_RELEVANT_TYPES는 packages/shared-types/component-tiers.ts로
+ * 옮겼다(2단계) — apps/api의 cost.util.ts(시뮬레이션/What-if가 쓰는 비용 추정)가 같은 목록을
+ * 따로 하드코딩해서 들고 있다가 1단계(A1 타입 추가)를 놓쳤던 드리프트 버그를 막기 위해서다.
+ * 이 파일은 바로 위에서 다시 내보내기만 해서, 기존에 이 파일에서 가져다 쓰던 코드는 그대로 동작한다.
  */
-export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
-  "WEB_SERVER",
-  "DB_PRIMARY",
-  "DB_REPLICA",
-  "CACHE",
-  "AURORA",
-  "AURORA_REPLICA",
-  "DOCUMENT_DB",
-  "DOCUMENT_DB_REPLICA",
-  "REDSHIFT",
-  "OPENSEARCH",
-];
 
 /** 1단계(A1): 프로비저닝 인스턴스 시간당 요금만 반영하는 타입 — 스토리지/IOPS/백업/서버리스 모드는 뺐다고 라인에 고정 문구로 밝힌다. */
 const A1_TYPES: ComponentType[] = ["AURORA", "AURORA_REPLICA", "DOCUMENT_DB", "DOCUMENT_DB_REPLICA", "REDSHIFT", "OPENSEARCH"];
 const A1_EXCLUDED_ITEMS_NOTE = "스토리지·IOPS·백업·서버리스 모드 요금 미반영(인스턴스 시간당 요금만 포함)";
 
-/** 실제로 AWS 요금이 붙는(=프리셋을 고를 수 있거나 앞으로 고를 수 있게 될) 컴포넌트 타입. */
-export const COST_RELEVANT_TYPES: ComponentType[] = [...PRESET_SELECTABLE_TYPES, "LOAD_BALANCER", "CDN"];
+/** 2단계: Fargate 비용 계산이 반영하지 않는 항목 — 퍼블릭 IPv4와 임시 스토리지는 쓰는 사람이 많지 않거나 기본 무료 구간이 넉넉해서 범위 밖으로 뺐다. */
+const FARGATE_EXCLUDED_ITEMS_NOTE = "퍼블릭 IPv4 요금 미반영(태스크당 시간당 $0.005) · 임시 스토리지(ephemeral storage) 요금 미반영(기본 20GB 무료)";
 
 /**
  * 0단계(비용 커버리지 표시): AWS가 이 리소스 자체에는 원래 요금을 부과하지 않는 타입 — "아직 가격을
@@ -195,6 +191,26 @@ function computeUsageBasedOutcome(node: FlowNode, nodes: FlowNode[], rpsByNodeId
   return { unresolvedReason: "needs-input", unresolvedNote: "가격 데이터가 아직 없어요" };
 }
 
+/**
+ * 2단계: FARGATE는 프리셋이 아니라 vCPU/메모리 조합을 직접 고르는 usage-based 과금이라 preset
+ * 분기와 별도로 둔다 — 조합을 아직 안 골랐으면 "needs-input"(ALB/CDN의 "needs-input"과 같은
+ * 그룹에 묶인다), 골랐으면 두 구성요소(vCPU-시간/GB-시간)로 나눈 CostComponent를 만든다.
+ */
+function computeFargateOutcome(node: FlowNode): CostOutcome {
+  const { fargateVcpu, fargateMemoryGb } = node.data;
+  if (fargateVcpu === undefined || fargateMemoryGb === undefined) {
+    return { unresolvedReason: "needs-input", unresolvedNote: "vCPU·메모리를 고르면 계산돼요" };
+  }
+
+  const taskCount = node.data.instanceCount ?? 1;
+  const cost = computeFargateCost({ vcpu: fargateVcpu, memoryGb: fargateMemoryGb, taskCount });
+  const components: CostComponent[] = [
+    { label: "vCPU-시간", quantity: fargateVcpu * taskCount, unitCostUsd: cost.vcpuMonthlyCostUsd / (fargateVcpu * taskCount), subtotalUsd: cost.vcpuMonthlyCostUsd },
+    { label: "GB-시간", quantity: fargateMemoryGb * taskCount, unitCostUsd: cost.memoryMonthlyCostUsd / (fargateMemoryGb * taskCount), subtotalUsd: cost.memoryMonthlyCostUsd },
+  ];
+  return { monthlyCostUsd: sumComponents(components), components, excludedItemsNote: FARGATE_EXCLUDED_ITEMS_NOTE };
+}
+
 /** 0단계: costFree 라인에 붙일 안내 문구 — ECS만 "하위 컴퓨트에서 계산"으로 따로 설명한다. */
 function costFreeNoteFor(type: ComponentType): string {
   if (type === "ECS") return "ECS 자체 요금 없음 · 하위 컴퓨트(EC2/Fargate)에서 계산돼요";
@@ -266,6 +282,8 @@ export function summarizeArchitectureCost(
           outcome = { unresolvedReason: "needs-input", unresolvedNote: "이 프리셋은 가격 데이터가 아직 없어요" };
         }
       }
+    } else if (node.type === "FARGATE") {
+      outcome = computeFargateOutcome(node);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }

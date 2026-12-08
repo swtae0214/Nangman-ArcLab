@@ -10,6 +10,7 @@ import { RULE_RELATED_COMPONENT_TYPES, SEVERITY_ICON, SEVERITY_LABEL, SEVERITY_P
 import { AppRunnerInspectorSection } from "./AppRunnerInspectorSection";
 import { CapacityInspectorSection } from "./CapacityInspectorSection";
 import { CdnInspectorSection } from "./CdnInspectorSection";
+import { FargateInspectorSection } from "./FargateInspectorSection";
 import { IamInspectorSection } from "./IamInspectorSection";
 import { computeGlobalMonthlyFigures, GlobalTrafficSummarySection } from "./GlobalTrafficSummarySection";
 import { LoadBalancerInspectorSection } from "./LoadBalancerInspectorSection";
@@ -35,6 +36,8 @@ interface SelectionDetailPanelProps {
       albConnectionReuse?: boolean;
       albRequestsPerConnection?: number;
       albAcceptPartialCost?: boolean;
+      fargateVcpu?: number;
+      fargateMemoryGb?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -428,6 +431,14 @@ export function SelectionDetailPanel({
 
       {elementInfo.type === "APP_RUNNER" && (
         <AppRunnerInspectorSection elementInfo={elementInfo} onUpdateRedundancySettings={onUpdateRedundancySettings} />
+      )}
+
+      {elementInfo.type === "FARGATE" && (
+        <FargateInspectorSection
+          elementInfo={elementInfo}
+          onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings}
+          onUpdateCapacitySettings={onUpdateCapacitySettings}
+        />
       )}
 
       {(elementInfo.type === "SQS" || elementInfo.type === "KINESIS_DATA_STREAMS") && (

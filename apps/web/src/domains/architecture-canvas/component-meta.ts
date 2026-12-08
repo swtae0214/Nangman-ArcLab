@@ -659,9 +659,14 @@ export const COMPONENT_META: Record<ComponentType, ComponentMeta> = {
     type: "FARGATE",
     label: "ECS Fargate Container",
     Icon: ArchitectureServiceAWSFargate,
-    // Auto Scaling Group과 달리 Fargate 컨테이너는 실제로 한 곳에서 실행되는 물리적 컨테이너라,
-    // VPC/Subnet과 똑같이 진짜 부모-자식(parentId) 관계로 다룬다 — 논리적 그룹으로 만들 이유가 없다.
-    isGroup: true,
+    // 2단계: Fargate 노드 하나 = 태스크 정의 하나(vCPU/메모리/태스크 수를 노드 자체에 입력)라서,
+    // 실제로는 그 안에 다른 리소스를 넣을 일이 없다 — 이중화는 ASG처럼 "안에 넣기"가 아니라
+    // FARGATE 노드를 여러 개 나란히 그려서 ECS_SERVICE(논리적 그룹)로 묶는 방식이다
+    // (fargate.rule.ts 참고). 전에는 isGroup: true였는데, 그 상태를 쓰는 기능이 전혀 없으면서
+    // "뭘 넣으면 의미가 생기나" 하는 혼동만 생겨서 리프로 바꿨다 — 이 변경 때는 이미 저장된
+    // 아키텍처에 Fargate 밑에 자식이 있을 수도 있어서, types.ts의 graphToFlow가 불러올 때마다
+    // containment.ts의 sanitizeStaleGroupChildren으로 그 자식들을 자동으로 정리한다.
+    isGroup: false,
     category: "핵심 인프라",
     isSimulated: true,
   },

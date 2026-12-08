@@ -123,6 +123,7 @@ function ResolvedRow({
             </span>
           )}
         </p>
+        {line.excludedItemsNote && <p className="mt-0.5 text-[10px] text-gray-400 dark:text-gray-500">{line.excludedItemsNote}</p>}
       </div>
       <span className="flex shrink-0 items-center gap-1.5">
         <span className="font-medium text-gray-700 dark:text-gray-200">월 ${formatMonthlyCostUsd(line.monthlyCostUsd!)}</span>

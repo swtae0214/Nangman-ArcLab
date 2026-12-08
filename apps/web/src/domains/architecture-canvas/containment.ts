@@ -1,4 +1,4 @@
-import type { ComponentType } from "@nangman/shared-types";
+import type { ComponentType, GraphNode } from "@nangman/shared-types";
 import {
   COMPONENT_META,
   DEFAULT_GROUP_HEIGHT,
@@ -237,6 +237,68 @@ function wasAncestorInSnapshot(nodeId: string, candidateId: string, originalPare
     current = parent;
   }
   return false;
+}
+
+/**
+ * 2단계: FARGATE가 isGroup: true에서 false로 바뀌면서, 이미 저장돼 있던 아키텍처에 Fargate 밑
+ * 자식이 있을 수 있다 — resolveContainment/detachDescendants는 드롭·드래그 때만 돌아서(불러올
+ * 때는 안 돎) 이 상태가 저절로 고쳐지지 않는다. graphToFlow가 불러올 때마다 이 함수로 먼저
+ * 정리한다: 더 이상 그룹이 아닌 타입을 부모로 둔 자식은 절대좌표로 환산해서 가장 가까운 "진짜
+ * 그룹" 조상(없으면 최상위)으로 옮기고, 그 그룹이었던 노드 자신에게 남아있던 width/height도
+ * 지워서(리프는 보통 크기를 안 저장함) 리프 기본 크기로 돌아가게 한다. GraphNode(저장 형식)를
+ * FlowNode로 바꾸기 전에 쓰므로, 좌표 계산은 containment.ts의 다른 함수들과 같은 방식이지만
+ * FlowNode 전용 필드(width/height 기본값 추론 등)는 건드리지 않는다 — graphToFlow가 그다음에 한다.
+ */
+export function sanitizeStaleGroupChildren(nodes: GraphNode[]): GraphNode[] {
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+
+  function absolutePosition(node: GraphNode): { x: number; y: number } {
+    let x = node.position.x;
+    let y = node.position.y;
+    let parentId = node.parentId;
+    while (parentId) {
+      const parent = nodesById.get(parentId);
+      if (!parent) break;
+      x += parent.position.x;
+      y += parent.position.y;
+      parentId = parent.parentId;
+    }
+    return { x, y };
+  }
+
+  function nearestGroupAncestorId(startParentId: string | undefined): string | undefined {
+    let parentId = startParentId;
+    while (parentId) {
+      const parent = nodesById.get(parentId);
+      if (!parent) return undefined;
+      if (COMPONENT_META[parent.type].isGroup) return parent.id;
+      parentId = parent.parentId;
+    }
+    return undefined;
+  }
+
+  return nodes.map((node) => {
+    // 더 이상 그룹이 아닌 타입인데 저장된 width/height가 남아 있으면(과거 그룹 시절 크기) 지운다.
+    if (!COMPONENT_META[node.type].isGroup && (node.width !== undefined || node.height !== undefined)) {
+      const { width: _width, height: _height, ...rest } = node;
+      node = rest;
+    }
+
+    if (!node.parentId) return node;
+    const parent = nodesById.get(node.parentId);
+    if (!parent || COMPONENT_META[parent.type].isGroup) return node;
+
+    // 부모가 더 이상 그룹이 아니다 — 절대좌표로 환산해서 가장 가까운 진짜 그룹 조상(없으면 최상위)으로 옮긴다.
+    const abs = absolutePosition(node);
+    const newParentId = nearestGroupAncestorId(parent.parentId);
+    const newParentAbs = newParentId ? absolutePosition(nodesById.get(newParentId)!) : { x: 0, y: 0 };
+    const { parentId: _oldParentId, ...rest } = node;
+    return {
+      ...rest,
+      position: { x: abs.x - newParentAbs.x, y: abs.y - newParentAbs.y },
+      ...(newParentId ? { parentId: newParentId } : {}),
+    };
+  });
 }
 
 export function detachDescendants(nodesList: FlowNode[], containerId: string): FlowNode[] {
