@@ -21,7 +21,7 @@ const PRICING_BASE = 'https://pricing.us-east-1.amazonaws.com';
 
 interface PresetPricingTarget {
   presetCode: string;
-  service: 'AmazonEC2' | 'AmazonRDS' | 'AmazonElastiCache';
+  service: 'AmazonEC2' | 'AmazonRDS' | 'AmazonElastiCache' | 'AmazonDocDB' | 'AmazonRedshift' | 'AmazonES';
   /** products.*.attributes.instanceType과 비교할 값 (예: "t3.medium", "db.m5.large", "cache.t3.micro"). */
   instanceType: string;
   /** 이 서비스의 상품을 걸러내는 추가 조건 — 전부 맞아야 "이 프리셋이 찾는 그 상품"으로 본다. */
@@ -85,6 +85,95 @@ const PRICING_TARGETS: PresetPricingTarget[] = [
     service: 'AmazonElastiCache',
     instanceType: 'cache.m5.large',
     attributeFilters: { cacheEngine: 'Redis' },
+  },
+  // 1단계(A1): Aurora는 AmazonRDS 서비스 코드 안에 databaseEngine="Aurora MySQL"로 들어있다.
+  // deploymentOption은 Aurora MySQL 상품에서 보통 "Single-AZ"로 표기된다(Aurora는 스토리지가
+  // 항상 여러 AZ에 자동 복제되므로, 이 옵션은 RDS의 "추가 Multi-AZ 인스턴스" 기능과는 무관하다).
+  // 같은 engine+deploymentOption 아래도 usagetype이 InstanceUsage(표준)/UnusedBox(중지 중
+  // 유휴요금)/InstanceUsageIOOptimized(I/O 최적화)로 더 갈린다 — 표준 사용 요금만 명시해 고정한다
+  // (2026-12-08 확인).
+  {
+    presetCode: 'aurora-db-r6g-large',
+    service: 'AmazonRDS',
+    instanceType: 'db.r6g.large',
+    attributeFilters: { databaseEngine: 'Aurora MySQL', deploymentOption: 'Single-AZ', usagetype: 'InstanceUsage:db.r6g.large' },
+  },
+  {
+    // usagetype 문자열에서 AWS가 "xlarge"를 "xl"로 줄여 쓴다(raw JSON으로 확인, 2026-12-08) —
+    // "large"는 줄이지 않고 그대로 쓰므로 db.r6g.large 타깃과 표기가 다르다.
+    presetCode: 'aurora-db-r6g-xlarge',
+    service: 'AmazonRDS',
+    instanceType: 'db.r6g.xlarge',
+    attributeFilters: { databaseEngine: 'Aurora MySQL', deploymentOption: 'Single-AZ', usagetype: 'InstanceUsage:db.r6g.xl' },
+  },
+  {
+    presetCode: 'aurora-replica-db-r6g-large',
+    service: 'AmazonRDS',
+    instanceType: 'db.r6g.large',
+    attributeFilters: { databaseEngine: 'Aurora MySQL', deploymentOption: 'Single-AZ', usagetype: 'InstanceUsage:db.r6g.large' },
+  },
+  {
+    presetCode: 'aurora-replica-db-r6g-xlarge',
+    service: 'AmazonRDS',
+    instanceType: 'db.r6g.xlarge',
+    attributeFilters: { databaseEngine: 'Aurora MySQL', deploymentOption: 'Single-AZ', usagetype: 'InstanceUsage:db.r6g.xl' },
+  },
+  // DocumentDB도 같은 instanceType 아래 "General Purpose"(표준)와 "IO-Optimized-DocDB"(I/O
+  // 최적화 모드, 별도 옵트인) 두 volumeType SKU가 같이 있다 — 표준 모드로 명시해 고정한다(2026-12-08 확인).
+  {
+    presetCode: 'documentdb-db-r5-large',
+    service: 'AmazonDocDB',
+    instanceType: 'db.r5.large',
+    attributeFilters: { volumeType: 'General Purpose' },
+  },
+  {
+    presetCode: 'documentdb-db-r5-xlarge',
+    service: 'AmazonDocDB',
+    instanceType: 'db.r5.xlarge',
+    attributeFilters: { volumeType: 'General Purpose' },
+  },
+  {
+    presetCode: 'documentdb-replica-db-r5-large',
+    service: 'AmazonDocDB',
+    instanceType: 'db.r5.large',
+    attributeFilters: { volumeType: 'General Purpose' },
+  },
+  {
+    presetCode: 'documentdb-replica-db-r5-xlarge',
+    service: 'AmazonDocDB',
+    instanceType: 'db.r5.xlarge',
+    attributeFilters: { volumeType: 'General Purpose' },
+  },
+  // Redshift는 instanceType만으로 걸러지지 않는다 — 같은 instanceType 아래 compute(Node:*) 말고도
+  // storage(RMS:*)/concurrency scaling(CS:*)/무료체험(CSFreeUsage:*) SKU가 같이 섞여 있어서
+  // usagetype까지 같이 걸러야 한다(실제 가격 파일을 받아 확인한 값 — 2026-12-08).
+  {
+    presetCode: 'redshift-ra3-xlplus',
+    service: 'AmazonRedshift',
+    instanceType: 'ra3.xlplus',
+    attributeFilters: { usagetype: 'Node:ra3.xlplus' },
+  },
+  {
+    presetCode: 'redshift-dc2-large',
+    service: 'AmazonRedshift',
+    instanceType: 'dc2.large',
+    attributeFilters: { usagetype: 'Node:dc2.large' },
+  },
+  // OpenSearch는 Price List에 여전히 AmazonES 서비스 코드를 쓰고, instanceType에 ".search" 접미사가 붙는다.
+  // OpenSearch도 같은 instanceType 아래 실제 인스턴스 요금(ESInstance:*)과 레거시 버전 연장 지원
+  // 요금(EnhancedOSExtendedSupport:*)이 같은 instanceType으로 같이 걸려서, usagetype으로 실제
+  // 인스턴스 요금만 고른다(2026-12-08 확인 — 우연히 두 값이 같았던 사이즈도 있어 명시적으로 고정해둔다).
+  {
+    presetCode: 'opensearch-r6g-large-search',
+    service: 'AmazonES',
+    instanceType: 'r6g.large.search',
+    attributeFilters: { usagetype: 'ESInstance:r6g.large' },
+  },
+  {
+    presetCode: 'opensearch-m6g-large-search',
+    service: 'AmazonES',
+    instanceType: 'm6g.large.search',
+    attributeFilters: { usagetype: 'ESInstance:m6g.large' },
   },
 ];
 
@@ -193,7 +282,14 @@ async function main(): Promise<void> {
   const path = await import('node:path');
   const fs = await import('node:fs/promises');
 
-  const services: PresetPricingTarget['service'][] = ['AmazonEC2', 'AmazonRDS', 'AmazonElastiCache'];
+  const services: PresetPricingTarget['service'][] = [
+    'AmazonEC2',
+    'AmazonRDS',
+    'AmazonElastiCache',
+    'AmazonDocDB',
+    'AmazonRedshift',
+    'AmazonES',
+  ];
   const priceByInstanceType = new Map<string, number>();
 
   for (const service of services) {

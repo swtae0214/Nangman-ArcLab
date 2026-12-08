@@ -16,13 +16,31 @@ const COMPONENT_PRESETS = [
   { code: 'rds-replica-db-m5-large', componentType: 'DB_REPLICA', displayName: 'RDS Read Replica db.m5.large', serviceRateRps: 200 },
   { code: 'elasticache-cache-t3-micro', componentType: 'CACHE', displayName: 'ElastiCache cache.t3.micro', serviceRateRps: 5000 },
   { code: 'elasticache-cache-m5-large', componentType: 'CACHE', displayName: 'ElastiCache cache.m5.large', serviceRateRps: 20000 },
+  // 1단계(A1): 비용 전용 프리셋 — serviceRateRps를 일부러 안 둔다(undefined). 프로비저닝 모드(고정
+  // 인스턴스 클래스)만 다루고, Aurora Serverless v2 같은 서버리스 모드는 범위 밖("가격 준비 중")이다.
+  { code: 'aurora-db-r6g-large', componentType: 'AURORA', displayName: 'Aurora db.r6g.large' },
+  { code: 'aurora-db-r6g-xlarge', componentType: 'AURORA', displayName: 'Aurora db.r6g.xlarge' },
+  { code: 'aurora-replica-db-r6g-large', componentType: 'AURORA_REPLICA', displayName: 'Aurora Replica db.r6g.large' },
+  { code: 'aurora-replica-db-r6g-xlarge', componentType: 'AURORA_REPLICA', displayName: 'Aurora Replica db.r6g.xlarge' },
+  { code: 'documentdb-db-r5-large', componentType: 'DOCUMENT_DB', displayName: 'DocumentDB db.r5.large' },
+  { code: 'documentdb-db-r5-xlarge', componentType: 'DOCUMENT_DB', displayName: 'DocumentDB db.r5.xlarge' },
+  { code: 'documentdb-replica-db-r5-large', componentType: 'DOCUMENT_DB_REPLICA', displayName: 'DocumentDB Replica db.r5.large' },
+  { code: 'documentdb-replica-db-r5-xlarge', componentType: 'DOCUMENT_DB_REPLICA', displayName: 'DocumentDB Replica db.r5.xlarge' },
+  { code: 'redshift-ra3-xlplus', componentType: 'REDSHIFT', displayName: 'Redshift ra3.xlplus' },
+  { code: 'redshift-dc2-large', componentType: 'REDSHIFT', displayName: 'Redshift dc2.large' },
+  { code: 'opensearch-r6g-large-search', componentType: 'OPENSEARCH', displayName: 'OpenSearch r6g.large.search' },
+  { code: 'opensearch-m6g-large-search', componentType: 'OPENSEARCH', displayName: 'OpenSearch m6g.large.search' },
 ] as const;
+
+const A1_EXCLUDED_ITEMS_NOTE =
+  '인스턴스 시간당 요금만 반영합니다 — 스토리지, I/O, 백업, 서버리스(Serverless v2 등) 모드 요금은 포함하지 않습니다.';
 
 async function main(): Promise<void> {
   const prisma = new PrismaClient({ adapter: new PrismaPg(process.env.DATABASE_URL ?? '') });
 
   for (const preset of COMPONENT_PRESETS) {
-    const data = { ...preset, sourceNote: ESTIMATE_NOTE, metadata: {} };
+    const isA1 = 'serviceRateRps' in preset === false;
+    const data = { ...preset, sourceNote: isA1 ? A1_EXCLUDED_ITEMS_NOTE : ESTIMATE_NOTE, metadata: {} };
     await prisma.componentPreset.upsert({
       where: { code: preset.code },
       update: data,

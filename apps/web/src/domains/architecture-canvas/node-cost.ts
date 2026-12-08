@@ -10,8 +10,29 @@ export function formatMonthlyCostUsd(amountUsd: number): string {
   return amountUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** 5단계 큐잉 엔진이 M/M/c 계산 대상으로 삼는, 프리셋(인스턴스 크기)을 직접 고를 수 있는 타입. */
-export const PRESET_SELECTABLE_TYPES: ComponentType[] = ["WEB_SERVER", "DB_PRIMARY", "DB_REPLICA", "CACHE"];
+/**
+ * 5단계 큐잉 엔진이 M/M/c 계산 대상으로 삼는, 프리셋(인스턴스 크기)을 직접 고를 수 있는 타입.
+ * 1단계(A1)에서 Aurora/Aurora Replica/DocumentDB/DocumentDB Replica/Redshift/OpenSearch를
+ * 추가했다 — 전부 "인스턴스 타입 하나 고르면 고정 시간당 요금"인 프로비저닝 모드만 다루고,
+ * 서버리스 모드·스토리지·IOPS·백업 요금은 범위 밖이다(A1_EXCLUDED_ITEMS_NOTE). ECS는 자체 요금이
+ * 없는 타입(COST_FREE_TYPES)이라 여기 포함하지 않는다.
+ */
+export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
+  "WEB_SERVER",
+  "DB_PRIMARY",
+  "DB_REPLICA",
+  "CACHE",
+  "AURORA",
+  "AURORA_REPLICA",
+  "DOCUMENT_DB",
+  "DOCUMENT_DB_REPLICA",
+  "REDSHIFT",
+  "OPENSEARCH",
+];
+
+/** 1단계(A1): 프로비저닝 인스턴스 시간당 요금만 반영하는 타입 — 스토리지/IOPS/백업/서버리스 모드는 뺐다고 라인에 고정 문구로 밝힌다. */
+const A1_TYPES: ComponentType[] = ["AURORA", "AURORA_REPLICA", "DOCUMENT_DB", "DOCUMENT_DB_REPLICA", "REDSHIFT", "OPENSEARCH"];
+const A1_EXCLUDED_ITEMS_NOTE = "스토리지·IOPS·백업·서버리스 모드 요금 미반영(인스턴스 시간당 요금만 포함)";
 
 /** 실제로 AWS 요금이 붙는(=프리셋을 고를 수 있거나 앞으로 고를 수 있게 될) 컴포넌트 타입. */
 export const COST_RELEVANT_TYPES: ComponentType[] = [...PRESET_SELECTABLE_TYPES, "LOAD_BALANCER", "CDN"];
@@ -53,6 +74,19 @@ export const COST_FREE_TYPES: ComponentType[] = [
  */
 export type CostUnresolvedReason = "needs-preset" | "needs-input" | "not-supported";
 
+/**
+ * 1단계: "비용 = Σ(수량 × 단가)" 커널 — 기존 6개 타입(프리셋 1개 = 구성요소 1개)은 지금과 똑같은
+ * 결과가 나오게, 여러 구성요소가 필요한 타입(2단계 Fargate의 vCPU-시간+GB-시간 등)은 이 배열에
+ * 항목을 추가하는 식으로 확장한다. monthlyCostUsd는 항상 이 배열(있으면)의 subtotalUsd 합과 같다.
+ */
+export interface CostComponent {
+  /** 예: "인스턴스-시간", "vCPU-시간", "GB-시간". */
+  label: string;
+  quantity: number;
+  unitCostUsd: number;
+  subtotalUsd: number;
+}
+
 export interface NodeCostLine {
   nodeId: string;
   label: string;
@@ -60,10 +94,14 @@ export interface NodeCostLine {
   presetDisplayName?: string;
   /** 프리셋/사용량 계산 중 하나로든 값이 나왔으면 있다(완전 반영이든 일부만 반영이든). */
   monthlyCostUsd?: number;
+  /** monthlyCostUsd를 이룬 구성요소 — 있으면 monthlyCostUsd는 이 배열 subtotalUsd의 합과 같다. */
+  components?: CostComponent[];
   /** true면 monthlyCostUsd가 "일부만 반영된" 값이다(예: ALB 고정 요금만, LCU 미반영). */
   isPartial?: boolean;
   /** isPartial일 때 그 이유를 한 줄로 — 행에 그대로 표시한다. */
   partialNote?: string;
+  /** monthlyCostUsd가 있어도 반영 안 된 항목이 있을 때(1단계 A1: 스토리지/IOPS/백업 등) 한 줄로 — 행에 그대로 표시한다. */
+  excludedItemsNote?: string;
   /** monthlyCostUsd가 없을 때만 있다 — 비용 탭이 이걸로 그룹을 나눈다. */
   unresolvedReason?: CostUnresolvedReason;
   /** unresolvedReason이 있을 때, 그 이유를 한 줄로 — 행에 그대로 표시한다. */
@@ -107,10 +145,17 @@ function toPresetMap(presets: ComponentPresetCatalogItem[]): Map<string, Compone
 
 interface CostOutcome {
   monthlyCostUsd?: number;
+  components?: CostComponent[];
   isPartial?: boolean;
   partialNote?: string;
+  excludedItemsNote?: string;
   unresolvedReason?: CostUnresolvedReason;
   unresolvedNote?: string;
+}
+
+/** 1단계: 비용 커널의 기본 형태 — 구성요소 배열의 subtotalUsd 합이 항상 monthlyCostUsd다. */
+function sumComponents(components: CostComponent[]): number {
+  return components.reduce((sum, component) => sum + component.subtotalUsd, 0);
 }
 
 /**
@@ -206,11 +251,20 @@ export function summarizeArchitectureCost(
       } else {
         const preset = presetsByCode.get(node.data.presetCode);
         presetDisplayName = preset?.displayName;
-        outcome =
-          preset?.monthlyCostUsd !== undefined
-            ? // F4: 인스턴스 수를 지정했으면(기본값 1) 프리셋 단가에 그만큼 곱한다.
-              { monthlyCostUsd: preset.monthlyCostUsd * (node.data.instanceCount ?? 1) }
-            : { unresolvedReason: "needs-input", unresolvedNote: "이 프리셋은 가격 데이터가 아직 없어요" };
+        if (preset?.monthlyCostUsd !== undefined) {
+          // F4: 인스턴스 수를 지정했으면(기본값 1) 프리셋 단가에 그만큼 곱한다.
+          const instanceCount = node.data.instanceCount ?? 1;
+          const components: CostComponent[] = [
+            { label: "인스턴스-시간", quantity: instanceCount, unitCostUsd: preset.monthlyCostUsd, subtotalUsd: preset.monthlyCostUsd * instanceCount },
+          ];
+          outcome = {
+            monthlyCostUsd: sumComponents(components),
+            components,
+            excludedItemsNote: A1_TYPES.includes(node.type) ? A1_EXCLUDED_ITEMS_NOTE : undefined,
+          };
+        } else {
+          outcome = { unresolvedReason: "needs-input", unresolvedNote: "이 프리셋은 가격 데이터가 아직 없어요" };
+        }
       }
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);

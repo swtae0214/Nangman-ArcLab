@@ -16,6 +16,15 @@ const PRESETS: ComponentPresetCatalogItem[] = [
     monthlyCostUsd: 30,
     sourceNote: "",
   },
+  // 1단계(A1): 처리 능력(serviceRateRps)을 일부러 비워둔 비용 전용 프리셋 — 시뮬레이션 capacity와
+  // 분리됐는지 확인하는 테스트에 쓴다.
+  {
+    code: "aurora-r6g-large",
+    componentType: "AURORA",
+    displayName: "Aurora db.r6g.large",
+    monthlyCostUsd: 200,
+    sourceNote: "",
+  },
 ];
 
 describe("summarizeArchitectureCost — 0단계 회귀 테스트", () => {
@@ -29,6 +38,31 @@ describe("summarizeArchitectureCost — 0단계 회귀 테스트", () => {
     expect(summary.eligibleCount).toBe(1);
     expect(summary.isLowerBound).toBe(false);
     expect(summary.lines[0]!.costFree).toBeUndefined();
+  });
+
+  it("monthlyCostUsd는 항상 components의 subtotalUsd 합과 같다(1단계 커널 일반화)", () => {
+    const nodes = [node("web1", "WEB_SERVER", { label: "Web", presetCode: "ec2-t3-medium", instanceCount: 2 })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS);
+    const line = summary.lines[0]!;
+
+    expect(line.components).toEqual([{ label: "인스턴스-시간", quantity: 2, unitCostUsd: 30, subtotalUsd: 60 }]);
+    expect(line.monthlyCostUsd).toBe(60);
+  });
+});
+
+describe("summarizeArchitectureCost — 1단계(A1): Aurora/DocumentDB/Redshift/OpenSearch", () => {
+  it("A1 타입은 프리셋을 고르면 계산되고, 스토리지/IOPS/백업 미반영 안내가 붙는다", () => {
+    const summary = summarizeArchitectureCost([node("aurora1", "AURORA", { label: "Aurora", presetCode: "aurora-r6g-large" })], PRESETS);
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBe(200);
+    expect(line.unresolvedReason).toBeUndefined();
+    expect(line.excludedItemsNote).toContain("스토리지");
+  });
+
+  it("A1 타입도 프리셋을 안 고르면 다른 PRESET_SELECTABLE_TYPES와 똑같이 needs-preset이다", () => {
+    const summary = summarizeArchitectureCost([node("aurora1", "AURORA")], PRESETS);
+    expect(summary.lines[0]!.unresolvedReason).toBe("needs-preset");
   });
 });
 

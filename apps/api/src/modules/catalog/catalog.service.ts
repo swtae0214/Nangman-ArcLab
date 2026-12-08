@@ -27,7 +27,9 @@ export class CatalogService {
         code: preset.code,
         componentType: preset.componentType,
         displayName: preset.displayName,
-        serviceRateRps: preset.serviceRateRps.toNumber(),
+        // 1단계: 비용 전용 프리셋은 serviceRateRps가 null일 수 있다 — undefined로 넘겨서 시뮬레이션
+        // 엔진이 "프리셋 없음"과 동일한 폴백(기존 기본값/임시값)으로 처리하게 한다.
+        serviceRateRps: preset.serviceRateRps?.toNumber() ?? undefined,
         sourceNote: preset.sourceNote,
         ...pricing,
       };

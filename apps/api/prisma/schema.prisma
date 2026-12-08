@@ -167,7 +167,10 @@ model ComponentPreset {
   code            String        @id
   componentType   ComponentType @map("component_type")
   displayName     String        @map("display_name")
-  serviceRateRps  Decimal       @map("service_rate_rps") @db.Decimal(10, 2)
+  /// 1단계: 비용 전용 프리셋(Aurora/DocumentDB/Redshift/OpenSearch 등)은 처리 능력 근거가 아직
+  /// 없어서 이 값을 비워둘 수 있어야 한다 — 비워두면 시뮬레이션 엔진이 기존 폴백(타입별 기본 프리셋
+  /// → 임시값 100 RPS)으로 계산한다(apps/api/src/modules/simulation/pipeline.util.ts 참고).
+  serviceRateRps  Decimal?      @map("service_rate_rps") @db.Decimal(10, 2)
   sourceNote      String        @map("source_note")
   metadata        Json          @default("{}")
 

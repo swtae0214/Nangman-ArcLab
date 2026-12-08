@@ -6,7 +6,14 @@ export interface ComponentPresetCatalogItem {
   code: string;
   componentType: ComponentType;
   displayName: string;
-  serviceRateRps: number;
+  /**
+   * 1단계: 비용 프리셋과 시뮬레이션 처리 능력(capacity)을 분리하기 위해 optional로 바꿨다 — 비용만
+   * 알고 처리량 근거는 아직 없는 타입(Aurora/DocumentDB/Redshift/OpenSearch 등)은 이 값을 비워
+   * 두고, 시뮬레이션 엔진(apps/api의 resolveMuRps)이 기존 폴백(타입별 기본 프리셋 → 그래도 없으면
+   * 임시값 100 RPS + 경고)으로 그대로 처리하게 한다. 이 프리셋을 고른다고 해서 시뮬레이션 결과가
+   * 바뀌지 않는다.
+   */
+  serviceRateRps?: number;
   sourceNote: string;
   /** AWS Price List Bulk API로 수집한 온디맨드 시간당 요금(USD). 아직 수집되지 않았으면 undefined. */
   hourlyUsd?: number;

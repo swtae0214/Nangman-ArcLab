@@ -30,14 +30,18 @@ export function CapacityInspectorSection({
   const instanceCount = elementInfo.instanceCount ?? 1;
   const expectedRps = elementInfo.computedRps;
 
+  // 1단계: Aurora/DocumentDB/Redshift/OpenSearch 같은 비용 전용 프리셋은 serviceRateRps가 없어서
+  // 용량 계산 API가 항상 에러를 낸다 — 매 입력마다 실패할 요청을 보내지 않게 여기서 먼저 거른다.
+  const hasCapacityData = preset?.serviceRateRps !== undefined;
+
   useEffect(() => {
-    if (!elementInfo.presetCode || expectedRps === undefined) return;
+    if (!elementInfo.presetCode || expectedRps === undefined || !hasCapacityData) return;
     const timer = setTimeout(() => {
       preview.mutate({ presetCode: elementInfo.presetCode!, instanceCount, expectedRps });
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- preview(mutation 객체)는 매 렌더 새 참조라 deps에 넣으면 무한 재실행된다.
-  }, [elementInfo.presetCode, instanceCount, expectedRps]);
+  }, [elementInfo.presetCode, instanceCount, expectedRps, hasCapacityData]);
 
   if (!elementInfo.presetCode) {
     return (
@@ -75,7 +79,13 @@ export function CapacityInspectorSection({
           <span>{expectedRps !== undefined ? `${expectedRps.toFixed(1)} RPS` : "트래픽 경로 없음"}</span>
         </div>
 
-        {preview.data && (
+        {!hasCapacityData && (
+          <p className="border-t border-gray-100 pt-2 text-[11px] text-gray-400 dark:border-gray-800 dark:text-gray-500">
+            이 프리셋은 비용 전용이라 처리 능력(용량) 데이터가 없어요 — 시뮬레이션은 기존 기본값으로 계산돼요.
+          </p>
+        )}
+
+        {hasCapacityData && preview.data && (
           <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 text-xs dark:border-gray-800">
             <div
               className={

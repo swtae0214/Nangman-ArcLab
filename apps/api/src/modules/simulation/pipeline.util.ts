@@ -44,6 +44,12 @@ export interface PipelineOptions {
   capacityReductionRatio?: number;
 }
 
+/**
+ * 1단계: serviceRateRps가 optional이 되면서(비용 전용 프리셋 허용), "프리셋을 찾았다"와 "그 프리셋이
+ * 처리 능력 값을 갖고 있다"를 더 이상 같은 뜻으로 볼 수 없다 — 전자만 보고 바로 반환하면 비용 전용
+ * 프리셋을 고른 노드가 muRps=undefined로 계산에 들어가 버린다. 그래서 두 단계 다 serviceRateRps의
+ * 존재 여부로 판단하고, 없으면 (프리셋이 아예 없을 때와 동일하게) 다음 폴백으로 넘어간다.
+ */
 function resolveMuRps(
   node: GraphNode,
   presetsByCode: Map<string, ComponentPresetCatalogItem>,
@@ -51,10 +57,10 @@ function resolveMuRps(
   warnings: string[],
 ): number {
   const preset = node.data.presetCode ? presetsByCode.get(node.data.presetCode) : undefined;
-  if (preset) return preset.serviceRateRps;
+  if (preset?.serviceRateRps !== undefined) return preset.serviceRateRps;
 
   const fallback = defaultPresetByType.get(node.type);
-  if (fallback) {
+  if (fallback?.serviceRateRps !== undefined) {
     warnings.push(`"${node.data.label}" 노드에 프리셋이 지정되지 않아 기본값(${fallback.displayName})으로 계산했습니다.`);
     return fallback.serviceRateRps;
   }

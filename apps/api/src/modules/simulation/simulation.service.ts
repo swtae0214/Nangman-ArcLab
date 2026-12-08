@@ -48,6 +48,11 @@ export class SimulationService {
     if (!preset) {
       throw new NotFoundException(`프리셋 "${presetCode}"을(를) 찾을 수 없습니다.`);
     }
+    // 1단계: 비용 전용 프리셋(Aurora/DocumentDB/Redshift/OpenSearch 등)은 serviceRateRps가 없다 —
+    // 용량 계산기는 처리 능력 데이터가 있는 프리셋에서만 의미가 있어서 명확한 에러로 거절한다.
+    if (preset.serviceRateRps === null) {
+      throw new BadRequestException(`프리셋 "${presetCode}"은(는) 비용 전용 프리셋이라 처리 능력(용량) 계산을 지원하지 않습니다.`);
+    }
 
     try {
       const result = calculateMMc({

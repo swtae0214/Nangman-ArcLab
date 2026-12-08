@@ -136,6 +136,36 @@ describe('computePipeline', () => {
     expect(result.warnings.some((warning) => warning.includes('프리셋이 지정되지 않아'))).toBe(true);
   });
 
+  /** 1단계: 비용 전용 프리셋(serviceRateRps 없음)을 골라도 시뮬레이션이 깨지지 않고 기존 임시값
+   * 폴백(100 RPS + 경고)으로 그대로 간다 — 비용 프리셋과 시뮬레이션 capacity를 분리하는 핵심 보장. */
+  it('프리셋은 있지만 serviceRateRps가 없으면(비용 전용 프리셋) 프리셋이 없을 때와 같은 임시값 폴백으로 간다', () => {
+    const costOnlyPreset: ComponentPresetCatalogItem = {
+      code: 'aurora-r6g-large',
+      componentType: 'AURORA',
+      displayName: 'Aurora db.r6g.large',
+      sourceNote: '',
+    };
+    const result = computePipeline(
+      graph(
+        [
+          { id: 'lb1', type: 'LOAD_BALANCER', position: { x: 0, y: 0 }, data: { label: 'LB' } },
+          { id: 'ws1', type: 'WEB_SERVER', position: { x: 1, y: 0 }, data: { label: 'WS', presetCode: 'ws-preset' } },
+          { id: 'aurora1', type: 'AURORA', position: { x: 2, y: 0 }, data: { label: 'Aurora', presetCode: 'aurora-r6g-large' } },
+        ],
+        [
+          { id: 'e1', source: 'lb1', target: 'ws1' },
+          { id: 'e2', source: 'ws1', target: 'aurora1' },
+        ],
+      ),
+      30,
+      [...PRESETS, costOnlyPreset],
+    );
+
+    const auroraMetric = result.nodeMetrics.find((metric) => metric.nodeType === 'AURORA');
+    expect(auroraMetric?.muRps).toBe(100);
+    expect(result.warnings.some((warning) => warning.includes('임시값'))).toBe(true);
+  });
+
   it('로드밸런서나 DB가 없으면 계산할 대상이 없다고 알린다', () => {
     const result = computePipeline(
       graph([{ id: 'ws1', type: 'WEB_SERVER', position: { x: 0, y: 0 }, data: { label: 'WS' } }], []),
