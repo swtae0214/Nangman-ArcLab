@@ -175,4 +175,31 @@ describe("computeNodeRps", () => {
     };
     expect(computeNodeRps(graph).rpsByNodeId.get("cache")).toBe(100);
   });
+
+  /**
+   * 3단계(NAT Gateway) 피드백(2026-12-09): 컴퓨트→NAT 엣지의 기본 factor가 1이면 "요청마다 외부
+   * 호출 1번"으로 과대추정돼서, 컴퓨트 역할 전체에 0.1(가정) 기본값을 등록했다.
+   */
+  it("3단계: 웹서버→NAT Gateway 호출값을 안 정했으면 기본값(10%)으로 계산한다", () => {
+    const graph: ArchitectureGraph = {
+      nodes: [node("web", "WEB_SERVER", { trafficOverrideRps: 100 }), node("nat", "NAT_GATEWAY")],
+      edges: [edge("e1", "web", "nat")],
+    };
+    expect(computeNodeRps(graph).rpsByNodeId.get("nat")).toBeCloseTo(10, 5);
+  });
+
+  it("3단계: Fargate/Lambda/ECS/App Runner/Elastic Beanstalk → NAT Gateway도 같은 기본값(10%)이다", () => {
+    for (const sourceType of ["FARGATE", "LAMBDA", "ECS", "APP_RUNNER", "ELASTIC_BEANSTALK"] as const) {
+      const graph: ArchitectureGraph = {
+        nodes: [node("src", sourceType, { trafficOverrideRps: 100 }), node("nat", "NAT_GATEWAY")],
+        edges: [edge("e1", "src", "nat")],
+      };
+      expect(computeNodeRps(graph).rpsByNodeId.get("nat")).toBeCloseTo(10, 5);
+    }
+  });
+
+  it("3단계: NAT Gateway로 들어오는 엣지가 없으면 RPS는 0이다(조용히 undefined가 되지 않는다)", () => {
+    const graph: ArchitectureGraph = { nodes: [node("nat", "NAT_GATEWAY")], edges: [] };
+    expect(computeNodeRps(graph).rpsByNodeId.get("nat")).toBe(0);
+  });
 });

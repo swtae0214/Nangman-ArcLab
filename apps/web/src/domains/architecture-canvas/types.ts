@@ -50,6 +50,8 @@ export interface FlowNodeData extends Record<string, unknown> {
   queueConsumerThroughputRps?: number;
   /** 15단계: IAM 전용 — 이 역할이 차단한 리소스 노드 id 목록. 없으면 전체 허용. */
   blockedTargetIds?: string[];
+  /** 3단계: NAT_GATEWAY 전용 — 호출(요청+응답 합계) 1건당 평균 처리 바이트(KB). 기본값 5KB(가정). */
+  natAvgPayloadKbPerCall?: number;
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -112,6 +114,8 @@ export interface SelectedElementInfo {
   albRequestsPerConnection?: number;
   /** F5: LOAD_BALANCER 노드일 때만 값이 있다 — LCU 계산이 안 돼도 고정 요금만 반영하는지. */
   albAcceptPartialCost?: boolean;
+  /** 3단계: NAT_GATEWAY 노드일 때만 값이 있다 — 호출당 평균 처리 바이트(KB). */
+  natAvgPayloadKbPerCall?: number;
   /** F4: 프리셋 선택 가능 타입(WEB_SERVER/DB_PRIMARY/DB_REPLICA/CACHE) 노드일 때만 값이 있다. */
   presetCode?: string;
   /** F4: 위와 같은 타입 전용 — 같은 프리셋을 몇 대 쓰는지. */
@@ -173,8 +177,11 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         albAcceptPartialCost: node.data.albAcceptPartialCost,
         instanceCount: node.data.instanceCount,
         appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount,
+        fargateVcpu: node.data.fargateVcpu,
+        fargateMemoryGb: node.data.fargateMemoryGb,
         queueConsumerThroughputRps: node.data.queueConsumerThroughputRps,
         blockedTargetIds: node.data.blockedTargetIds,
+        natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -236,8 +243,11 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.albAcceptPartialCost != null ? { albAcceptPartialCost: node.data.albAcceptPartialCost } : {}),
       ...(node.data.instanceCount != null ? { instanceCount: node.data.instanceCount } : {}),
       ...(node.data.appRunnerMinInstanceCount != null ? { appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount } : {}),
+      ...(node.data.fargateVcpu != null ? { fargateVcpu: node.data.fargateVcpu } : {}),
+      ...(node.data.fargateMemoryGb != null ? { fargateMemoryGb: node.data.fargateMemoryGb } : {}),
       ...(node.data.queueConsumerThroughputRps != null ? { queueConsumerThroughputRps: node.data.queueConsumerThroughputRps } : {}),
       ...(node.data.blockedTargetIds && node.data.blockedTargetIds.length > 0 ? { blockedTargetIds: node.data.blockedTargetIds } : {}),
+      ...(node.data.natAvgPayloadKbPerCall != null ? { natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({

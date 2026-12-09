@@ -191,6 +191,59 @@ export function isValidFargateCombo(vcpu: number, memoryGb: number): boolean {
   return getFargateMemoryOptionsGb(vcpu).includes(memoryGb);
 }
 
+// ── NAT Gateway ──────────────────────────────────────────────────────────────
+
+/**
+ * 3단계: NAT Gateway는 "시간당 고정 요금 + GB당 데이터 처리 요금" 구조라 Fargate와 같은 패턴으로
+ * usage-based-cost.ts에 둔다. 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-08, us-east-1,
+ * 리전 "US East (N. Virginia)", servicecode "AmazonEC2", SKU "M2YSHUBETB3JX4M4"(시간당,
+ * usagetype "NatGateway-Hours") / "59S5R83GFPUAGVR5"(GB당, usagetype "NatGateway-Bytes")).
+ * 출처: https://aws.amazon.com/vpc/pricing/
+ */
+export const NAT_GATEWAY_HOURLY_USD = 0.045;
+export const NAT_GATEWAY_PER_GB_USD = 0.045;
+const NAT_GATEWAY_HOURS_PER_MONTH = 730;
+
+/**
+ * 성우 피드백(2026-12-09): NAT를 지나는 바이트는 사용자에게 나가는 응답이 아니라 프라이빗
+ * 서브넷의 서버가 밖으로 거는 호출이라, CDN의 entryAvgResponseSizeKb(사용자 응답 크기 가정)를
+ * 재사용하면 안 된다 — NAT 전용 "호출당 평균 처리 바이트(요청+응답 합계)" 가정을 따로 둔다.
+ * 5KB는 가벼운 REST/JSON API 호출 하나의 요청+응답 합계 기준으로 잡은 값이고, AWS 공식 가격처럼
+ * 출처가 있는 숫자가 아니라 판단값이다(기존 읽기:쓰기 90:10 기본값과 같은 성격 — traffic-rps.ts
+ * 참고). 캔버스에서 노드마다 직접 바꿀 수 있고, "가정" 칩으로 표시한다.
+ */
+export const DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL = 5;
+
+export interface NatGatewayCostInput {
+  /** 이 NAT Gateway 노드로 들어오는(= 노드.in, 엣지 기준) RPS. 들어오는 선이 없으면 0. */
+  rps: number;
+  /** 호출 1건(요청+응답 합계)의 평균 처리 바이트(KB). */
+  avgPayloadKbPerCall: number;
+}
+
+export interface NatGatewayCostResult {
+  monthlyProcessedGb: number;
+  hourlyMonthlyCostUsd: number;
+  dataProcessingMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+/**
+ * 시간당 요금은 NAT Gateway가 떠 있는 한 트래픽과 무관하게 항상 붙는다 — rps가 0이어도
+ * 시간당 요금만큼은 반영된다(호출하는 쪽이 "트래픽 연결 없음" 안내를 같이 보여줘야 한다).
+ */
+export function computeNatGatewayCost(input: NatGatewayCostInput): NatGatewayCostResult {
+  const monthlyProcessedGb = (input.rps * input.avgPayloadKbPerCall * SECONDS_PER_MONTH) / KB_PER_GB;
+  const hourlyMonthlyCostUsd = NAT_GATEWAY_HOURLY_USD * NAT_GATEWAY_HOURS_PER_MONTH;
+  const dataProcessingMonthlyCostUsd = monthlyProcessedGb * NAT_GATEWAY_PER_GB_USD;
+  return {
+    monthlyProcessedGb: Math.round(monthlyProcessedGb * 100) / 100,
+    hourlyMonthlyCostUsd: Math.round(hourlyMonthlyCostUsd * 100) / 100,
+    dataProcessingMonthlyCostUsd: Math.round(dataProcessingMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round((hourlyMonthlyCostUsd + dataProcessingMonthlyCostUsd) * 100) / 100,
+  };
+}
+
 export interface FargateCostInput {
   vcpu: number;
   memoryGb: number;

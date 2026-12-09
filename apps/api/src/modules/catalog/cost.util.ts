@@ -4,9 +4,11 @@ import {
   computeAlbCost,
   computeCdnCost,
   computeFargateCost,
+  computeNatGatewayCost,
   computeNodeRps,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL,
   normalizeInstanceCount,
   PRESET_SELECTABLE_TYPES as PRESET_SELECTABLE_TYPES_LIST,
 } from '@nangman/shared-types';
@@ -42,6 +44,15 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       const presetMonthlyCostUsd = node.data.presetCode ? presetsByCode.get(node.data.presetCode)?.monthlyCostUsd : undefined;
       // F4: 인스턴스 수를 지정했으면(기본값 1) 프리셋 단가에 그만큼 곱한다.
       if (presetMonthlyCostUsd !== undefined) total += presetMonthlyCostUsd * normalizeInstanceCount(node.data.instanceCount);
+      continue;
+    }
+
+    // 3단계: NAT Gateway는 들어오는 트래픽 선이 없어도(rps 없음) 시간당 고정 요금은 계속 붙기
+    // 때문에, CDN/ALB처럼 rps가 없으면 건너뛰지 않고 0으로 보고 계속 더한다.
+    if (node.type === 'NAT_GATEWAY') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      const avgPayloadKbPerCall = node.data.natAvgPayloadKbPerCall ?? DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL;
+      total += computeNatGatewayCost({ rps, avgPayloadKbPerCall }).monthlyCostUsd;
       continue;
     }
 

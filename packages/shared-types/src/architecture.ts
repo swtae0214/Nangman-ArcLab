@@ -214,6 +214,11 @@ export interface GraphNode {
      * (traffic-path.ts 참고).
      */
     blockedTargetIds?: string[];
+    /**
+     * 3단계: NAT_GATEWAY 전용 — 호출(요청+응답 합계) 1건당 평균 처리 바이트(KB). usage-based-cost.ts의
+     * DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL(5KB, 가정값) 참고.
+     */
+    natAvgPayloadKbPerCall?: number;
   };
 }
 

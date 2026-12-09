@@ -5,8 +5,10 @@ import {
   computeAlbCost,
   computeCdnCost,
   computeFargateCost,
+  computeNatGatewayCost,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL,
 } from "./usage-based-cost";
 
 export { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES };
@@ -217,6 +219,37 @@ function computeFargateOutcome(node: FlowNode): CostOutcome {
   return { monthlyCostUsd: sumComponents(components), components, excludedItemsNote: FARGATE_EXCLUDED_ITEMS_NOTE };
 }
 
+/**
+ * 3단계: NAT Gateway는 "노드로 들어오는 RPS(node.in)"가 아예 없어도(= 이 노드로 향하는 트래픽
+ * 선이 없어도) 시간당 고정 요금은 계속 붙기 때문에, CDN/ALB처럼 rps가 없으면 "needs-input"으로
+ * 막지 않고 0으로 보고 계속 계산한다 — 대신 그 사실을 partialNote로 눈에 보이게 알린다(성우
+ * 피드백 2026-12-09: "트래픽 연결 없음: 처리량 0, 시간당 요금만 반영").
+ */
+function computeNatGatewayOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const avgPayloadKbPerCall = node.data.natAvgPayloadKbPerCall ?? DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL;
+  const result = computeNatGatewayCost({ rps, avgPayloadKbPerCall });
+
+  const components: CostComponent[] = [
+    { label: "NAT Gateway-시간", quantity: 1, unitCostUsd: result.hourlyMonthlyCostUsd, subtotalUsd: result.hourlyMonthlyCostUsd },
+    {
+      label: "데이터 처리(GB)",
+      quantity: result.monthlyProcessedGb,
+      unitCostUsd: result.monthlyProcessedGb > 0 ? result.dataProcessingMonthlyCostUsd / result.monthlyProcessedGb : 0,
+      subtotalUsd: result.dataProcessingMonthlyCostUsd,
+    },
+  ];
+
+  const excludedItemsNote = `월 처리량 약 ${result.monthlyProcessedGb.toLocaleString()}GB(가정) · AZ 간 전송 요금 미반영 · 인터넷 데이터 전송(Out) 요금 미반영(NAT 처리 요금과 별개)`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(rps === 0 ? { isPartial: true, partialNote: "트래픽 연결 없음: 처리량 0, 시간당 요금만 반영" } : {}),
+  };
+}
+
 /** 0단계: costFree 라인에 붙일 안내 문구 — ECS만 "하위 컴퓨트에서 계산"으로 따로 설명한다. */
 function costFreeNoteFor(type: ComponentType): string {
   if (type === "ECS") return "ECS 자체 요금 없음 · 하위 컴퓨트(EC2/Fargate)에서 계산돼요";
@@ -237,6 +270,7 @@ export function summarizeArchitectureCost(
   let isLowerBound = false;
   let hasResolvedCdn = false;
   let hasResolvedAlbWithDefaultConn = false;
+  let hasResolvedNatWithDefaultPayload = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -292,6 +326,8 @@ export function summarizeArchitectureCost(
       }
     } else if (node.type === "FARGATE") {
       outcome = computeFargateOutcome(node);
+    } else if (node.type === "NAT_GATEWAY") {
+      outcome = computeNatGatewayOutcome(node, rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -311,6 +347,9 @@ export function summarizeArchitectureCost(
       if (node.type === "CDN") hasResolvedCdn = true;
       if (node.type === "LOAD_BALANCER" && node.data.albRequestsPerConnection === undefined) {
         hasResolvedAlbWithDefaultConn = true;
+      }
+      if (node.type === "NAT_GATEWAY" && node.data.natAvgPayloadKbPerCall === undefined) {
+        hasResolvedNatWithDefaultPayload = true;
       }
     } else {
       isLowerBound = true;
@@ -337,6 +376,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "ALB",
       note: `연결당 평균 요청 수 ${DEFAULT_ALB_REQUESTS_PER_CONNECTION}건은 기본값(직접 지정 안 함)`,
+    });
+  }
+  if (hasResolvedNatWithDefaultPayload) {
+    costAssumptions.push({
+      label: "NAT Gateway",
+      note: `호출당 평균 처리 바이트(요청+응답 합계) ${DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL}KB는 기본값(직접 지정 안 함)`,
     });
   }
 

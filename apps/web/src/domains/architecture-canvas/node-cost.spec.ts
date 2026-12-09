@@ -168,6 +168,53 @@ describe("summarizeArchitectureCost — 0단계: costFree 분류", () => {
   });
 });
 
+/**
+ * 3단계: NAT Gateway — 시간당 고정 요금 + GB당 데이터 처리 요금. 들어오는 트래픽이 없어도(rps 0)
+ * 시간당 요금만큼은 반영돼야 하고(조용히 $0이 되면 안 됨), 그 사실이 눈에 보여야 한다.
+ */
+describe("summarizeArchitectureCost — 3단계: NAT_GATEWAY", () => {
+  it("들어오는 RPS가 있으면 시간당 요금 + 데이터 처리 요금 두 구성요소로 계산된다", () => {
+    const summary = summarizeArchitectureCost([node("nat1", "NAT_GATEWAY")], PRESETS, new Map([["nat1", 100]]));
+    const line = summary.lines[0]!;
+
+    expect(line.unresolvedReason).toBeUndefined();
+    expect(line.components).toHaveLength(2);
+    expect(line.components!.map((component) => component.label)).toEqual(["NAT Gateway-시간", "데이터 처리(GB)"]);
+    expect(line.monthlyCostUsd).toBeCloseTo(line.components!.reduce((sum, component) => sum + component.subtotalUsd, 0), 5);
+    expect(line.isPartial).toBeUndefined();
+  });
+
+  it("들어오는 RPS가 0이면(연결된 엣지 없음) 시간당 요금만 반영되고 '트래픽 연결 없음' 안내가 붙는다", () => {
+    const summary = summarizeArchitectureCost([node("nat1", "NAT_GATEWAY")], PRESETS, new Map([["nat1", 0]]));
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBeGreaterThan(0);
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("트래픽 연결 없음");
+    expect(summary.isLowerBound).toBe(true);
+  });
+
+  it("rpsByNodeId 자체가 없어도(전파 정보 없음) 0으로 보고 시간당 요금만 반영한다", () => {
+    const summary = summarizeArchitectureCost([node("nat1", "NAT_GATEWAY")], PRESETS);
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBeGreaterThan(0);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("호출당 평균 처리 바이트를 직접 지정하면 NAT 기본값 가정은 빠지고, 안 정하면 포함된다", () => {
+    const withDefault = summarizeArchitectureCost([node("nat1", "NAT_GATEWAY")], PRESETS, new Map([["nat1", 100]]));
+    expect(withDefault.costAssumptions.map((a) => a.label)).toContain("NAT Gateway");
+
+    const withExplicit = summarizeArchitectureCost(
+      [node("nat1", "NAT_GATEWAY", { label: "NAT", natAvgPayloadKbPerCall: 10 })],
+      PRESETS,
+      new Map([["nat1", 100]]),
+    );
+    expect(withExplicit.costAssumptions.map((a) => a.label)).not.toContain("NAT Gateway");
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(LAMBDA)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "LAMBDA")], PRESETS);

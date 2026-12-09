@@ -14,6 +14,7 @@ import { FargateInspectorSection } from "./FargateInspectorSection";
 import { IamInspectorSection } from "./IamInspectorSection";
 import { computeGlobalMonthlyFigures, GlobalTrafficSummarySection } from "./GlobalTrafficSummarySection";
 import { LoadBalancerInspectorSection } from "./LoadBalancerInspectorSection";
+import { NatGatewayInspectorSection } from "./NatGatewayInspectorSection";
 import { QueueInspectorSection } from "./QueueInspectorSection";
 import { WhatIfRemovePanel } from "./WhatIfRemovePanel";
 
@@ -38,6 +39,7 @@ interface SelectionDetailPanelProps {
       albAcceptPartialCost?: boolean;
       fargateVcpu?: number;
       fargateMemoryGb?: number;
+      natAvgPayloadKbPerCall?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -423,6 +425,10 @@ export function SelectionDetailPanel({
 
       {elementInfo.type === "LOAD_BALANCER" && (
         <LoadBalancerInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
+      )}
+
+      {elementInfo.type === "NAT_GATEWAY" && (
+        <NatGatewayInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
       )}
 
       {PRESET_SELECTABLE_TYPES.includes(elementInfo.type) && (

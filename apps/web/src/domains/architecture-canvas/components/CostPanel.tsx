@@ -243,7 +243,9 @@ export function CostPanel({
 
         <p className="mt-2 text-[11px] text-gray-400 dark:text-gray-500">
           가격 기준일 {formatPricingDate(summary.pricingFetchedAt)} · {summary.pricingRegion ?? "리전 미상"} · 온디맨드. 빠진
-          항목이 채워지면 이 값이 올라가요.
+          항목이 채워지면 이 값이 올라가요. ALB·Fargate·NAT Gateway는 us-east-1 기준으로 별도 확인한
+          가격이고(NAT Gateway는 2026-12-08 확인), CDN(CloudFront)은 AWS 리전이 아니라 &ldquo;대한민국 포함&rdquo;
+          가격 그룹 기준이에요.
         </p>
       </div>
 
@@ -291,7 +293,10 @@ export function CostPanel({
       <details className="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-700">
         <summary className="cursor-pointer font-medium text-gray-600 dark:text-gray-300">계산에 안 들어간 항목</summary>
         <p className="mt-1 text-gray-400 dark:text-gray-500">
-          스토리지·IOPS, 데이터 전송(인터넷 아웃바운드 외), NAT 게이트웨이 요금은 아직 반영되지 않았어요.
+          스토리지·IOPS 요금은 아직 반영되지 않았어요. CDN 없이 ALB/EC2가 사용자에게 직접 응답하는
+          경로의 인터넷 데이터 전송(아웃바운드) 요금도 반영되지 않았어요(CDN을 거치는 경로는
+          CloudFront 자체 요금에 포함돼요) — 누진 구간·무료 제공량 정책을 같이 정할 사용량 기반 단계에서
+          반영할 계획이에요.
         </p>
       </details>
 

@@ -92,6 +92,11 @@ export class NodeDataDto {
   @IsOptional()
   @IsNumber()
   fargateMemoryGb?: number;
+
+  // 3단계: NAT_GATEWAY 전용 — 호출(요청+응답 합계) 1건당 평균 처리 바이트(KB).
+  @IsOptional()
+  @IsNumber()
+  natAvgPayloadKbPerCall?: number;
 }
 
 export class GraphNodeDto {

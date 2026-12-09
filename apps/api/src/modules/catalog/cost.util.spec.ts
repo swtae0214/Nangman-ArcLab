@@ -106,4 +106,24 @@ describe('estimateMonthlyCostUsd', () => {
       expect(estimateMonthlyCostUsd(ecsPlusFargate, [])).toBe(estimateMonthlyCostUsd(fargateOnly, []));
     });
   });
+
+  /**
+   * 3단계: NAT Gateway — apps/web의 node-cost.ts와 같은 공식으로 계산해야 Cost 탭과 시뮬레이션/
+   * What-if 탭 숫자가 어긋나지 않는다. CDN/LOAD_BALANCER와 달리, 들어오는 RPS가 없어도(연결된
+   * 엣지가 없어도) 시간당 고정 요금만큼은 계속 더해야 한다(조용히 $0이 되면 안 됨).
+   */
+  describe('3단계: NAT_GATEWAY', () => {
+    it('들어오는 트래픽이 있으면 시간당 요금 + 데이터 처리 요금을 더한다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('nat', 'NAT_GATEWAY')],
+        edges: [{ id: 'e1', source: 'web', target: 'nat' }],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('연결된 트래픽 경로가 없어도 시간당 고정 요금만큼은 합계에 더한다(CDN/LOAD_BALANCER와 다름)', () => {
+      const graph: ArchitectureGraph = { nodes: [node('nat', 'NAT_GATEWAY')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+  });
 });

@@ -13,9 +13,21 @@ const REPLICATION_TYPE_PAIRS: ReadonlySet<string> = new Set(["DB_PRIMARY->DB_REP
  * 반복적으로 쓰이는 예시 비율)을 기본값으로 둔다. 언제든 연결 상세에서 직접 바꿀 수 있는 "기본값"일
  * 뿐, 실제 앱의 읽기/쓰기 비율을 측정한 값은 아니다.
  */
+/**
+ * 3단계(NAT Gateway) 피드백(2026-12-09): 컴퓨트→NAT 엣지에 기본값 1(요청마다 외부 호출 1번)을
+ * 그대로 쓰면 NAT 데이터 처리 비용이 크게 부풀려진다 — "요청의 10%만 외부 호출을 유발한다"는
+ * 판단값(0.1)을 컴퓨트 역할 전체(component-tiers.ts의 COMPUTE_COMPONENT_TYPES와 동일 목록)에
+ * 등록한다. 역시 공식 통계가 아니라 위 읽기:쓰기 비율과 같은 성격의 기본값일 뿐이다.
+ */
 const DEFAULT_CALLS_PER_REQUEST_BY_TYPE_PAIR: ReadonlyMap<string, number> = new Map([
   ["WEB_SERVER->DB_PRIMARY", 0.1],
   ["WEB_SERVER->DB_REPLICA", 0.9],
+  ["WEB_SERVER->NAT_GATEWAY", 0.1],
+  ["LAMBDA->NAT_GATEWAY", 0.1],
+  ["FARGATE->NAT_GATEWAY", 0.1],
+  ["ECS->NAT_GATEWAY", 0.1],
+  ["APP_RUNNER->NAT_GATEWAY", 0.1],
+  ["ELASTIC_BEANSTALK->NAT_GATEWAY", 0.1],
 ]);
 
 export function getDefaultCallsPerRequest(sourceType: GraphNode["type"], targetType: GraphNode["type"]): number {
