@@ -57,4 +57,38 @@ describe('evaluateAsgRule', () => {
     expect(result.passed).toBe(true);
     expect(result.applicable).toBe(false);
   });
+
+  /**
+   * 2단계 후속: 유효 개수(instanceCount 합)로 바뀌면서 추가된 케이스 — 노드는 1개뿐이어도
+   * instanceCount가 5면 실제로는 5대가 떠 있는 거라 이중화 요건을 충족한다.
+   */
+  it('노드 1개 + instanceCount 5면 통과한다(유효 개수 5)', () => {
+    const result = evaluateAsgRule(
+      graph(
+        [
+          { id: 'asg1', type: 'AUTO_SCALING_GROUP', position: { x: 0, y: 0 }, data: { label: 'ASG' } },
+          { id: 'web1', type: 'WEB_SERVER', logicalGroupId: 'asg1', position: { x: 1, y: 0 }, data: { label: 'Web', instanceCount: 5 } },
+        ],
+        [],
+      ),
+    );
+
+    expect(result.passed).toBe(true);
+  });
+
+  it('instanceCount가 미정의면 노드 수만큼으로 센다(기존과 동일한 결과)', () => {
+    const result = evaluateAsgRule(
+      graph(
+        [
+          { id: 'asg1', type: 'AUTO_SCALING_GROUP', position: { x: 0, y: 0 }, data: { label: 'ASG' } },
+          { id: 'web1', type: 'WEB_SERVER', logicalGroupId: 'asg1', position: { x: 1, y: 0 }, data: { label: 'Web1' } },
+        ],
+        [],
+      ),
+    );
+
+    // instanceCount 없는 노드 1개뿐이라 유효 개수는 1 — 2 미만이라 여전히 위반이다.
+    expect(result.passed).toBe(false);
+    expect(result.detail.nodeIds).toEqual(['web1']);
+  });
 });

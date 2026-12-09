@@ -50,6 +50,48 @@ describe("summarizeArchitectureCost — 0단계 회귀 테스트", () => {
   });
 });
 
+/**
+ * 2단계 후속: "비용에 영향을 주는 주요 가정" — 코드가 실제로 반영한 것만 담아야 하므로, CDN/ALB가
+ * 캔버스에 없거나 아직 계산되지 않았을 때는 비어 있어야 하고, ALB는 무료 제공량 로직이 없으니
+ * 어떤 경우에도 그 문구가 섞여 들어가면 안 된다.
+ */
+describe("summarizeArchitectureCost — 2단계 후속: 비용에 영향을 주는 주요 가정", () => {
+  it("CDN이 계산되면 CloudFront 무료 구간 가정을 포함한다", () => {
+    const nodes = [node("cdn1", "CDN")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["cdn1", 100]]));
+
+    expect(summary.costAssumptions.map((a) => a.label)).toContain("CloudFront");
+  });
+
+  it("CDN도 ALB도 없으면 가정 목록이 비어 있다", () => {
+    const nodes = [node("web1", "WEB_SERVER", { label: "Web", presetCode: "ec2-t3-medium" })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS);
+
+    expect(summary.costAssumptions).toEqual([]);
+  });
+
+  it("ALB 연결당 요청 수를 직접 지정하면 ALB 기본값 가정은 빠진다", () => {
+    const nodes = [node("alb1", "LOAD_BALANCER", { label: "ALB", albRequestsPerConnection: 500 })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["alb1", 100]]));
+
+    expect(summary.costAssumptions.map((a) => a.label)).not.toContain("ALB");
+  });
+
+  it("ALB 연결당 요청 수를 안 정하면 ALB 기본값 가정을 포함한다", () => {
+    const nodes = [node("alb1", "LOAD_BALANCER")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["alb1", 100]]));
+
+    expect(summary.costAssumptions.map((a) => a.label)).toContain("ALB");
+  });
+
+  it("ALB 무료 제공량 가정은 어떤 경우에도 포함하지 않는다(코드에 해당 로직이 없음)", () => {
+    const nodes = [node("alb1", "LOAD_BALANCER")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["alb1", 100]]));
+
+    expect(summary.costAssumptions.some((a) => a.note.includes("무료"))).toBe(false);
+  });
+});
+
 describe("summarizeArchitectureCost — 1단계(A1): Aurora/DocumentDB/Redshift/OpenSearch", () => {
   it("A1 타입은 프리셋을 고르면 계산되고, 스토리지/IOPS/백업 미반영 안내가 붙는다", () => {
     const summary = summarizeArchitectureCost([node("aurora1", "AURORA", { label: "Aurora", presetCode: "aurora-r6g-large" })], PRESETS);

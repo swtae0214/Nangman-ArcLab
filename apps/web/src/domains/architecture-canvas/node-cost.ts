@@ -1,4 +1,4 @@
-import { COST_RELEVANT_TYPES, PRESET_SELECTABLE_TYPES } from "@nangman/shared-types";
+import { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES } from "@nangman/shared-types";
 import type { ComponentPresetCatalogItem, ComponentType } from "@nangman/shared-types";
 import type { FlowNode } from "./types";
 import {
@@ -9,7 +9,7 @@ import {
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
 } from "./usage-based-cost";
 
-export { COST_RELEVANT_TYPES, PRESET_SELECTABLE_TYPES };
+export { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES };
 
 /**
  * 0단계: 비용 표시가 CostPanel/LeafNode/헤더 배지 세 곳에서 각자 `.toFixed(2)`를 불러서 큰 금액이
@@ -132,6 +132,12 @@ export interface ArchitectureCostSummary {
   assumptionAvgResponseSizeKb?: number;
   /** F7(A4): true면 위 응답 크기가 사용자가 직접 넣은 값이 아니라 기본값(2.6KB)이다. */
   assumptionAvgResponseSizeIsDefault?: boolean;
+  /**
+   * 2단계 후속: "비용에 영향을 주는 주요 가정" — 지금 계산 결과에 실제로 반영된 가정만 담는다
+   * (코드가 실제로 하는 동작만 적는다는 원칙). CDN/ALB가 캔버스에 없거나 아직 계산되지 않았으면
+   * 해당 가정은 목록에 안 나온다. ALB는 코드에 무료 제공량(750시간/월) 로직이 없어서 여기 안 넣는다.
+   */
+  costAssumptions: { label: string; note: string }[];
 }
 
 /** 프리셋 코드 -> 프리셋 조회를 노드별로 반복하지 않도록 미리 맵으로 만든다. */
@@ -202,7 +208,7 @@ function computeFargateOutcome(node: FlowNode): CostOutcome {
     return { unresolvedReason: "needs-input", unresolvedNote: "vCPU·메모리를 고르면 계산돼요" };
   }
 
-  const taskCount = node.data.instanceCount ?? 1;
+  const taskCount = normalizeInstanceCount(node.data.instanceCount);
   const cost = computeFargateCost({ vcpu: fargateVcpu, memoryGb: fargateMemoryGb, taskCount });
   const components: CostComponent[] = [
     { label: "vCPU-시간", quantity: fargateVcpu * taskCount, unitCostUsd: cost.vcpuMonthlyCostUsd / (fargateVcpu * taskCount), subtotalUsd: cost.vcpuMonthlyCostUsd },
@@ -229,6 +235,8 @@ export function summarizeArchitectureCost(
   let resolvedCount = 0;
   let eligibleCount = 0;
   let isLowerBound = false;
+  let hasResolvedCdn = false;
+  let hasResolvedAlbWithDefaultConn = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -269,7 +277,7 @@ export function summarizeArchitectureCost(
         presetDisplayName = preset?.displayName;
         if (preset?.monthlyCostUsd !== undefined) {
           // F4: 인스턴스 수를 지정했으면(기본값 1) 프리셋 단가에 그만큼 곱한다.
-          const instanceCount = node.data.instanceCount ?? 1;
+          const instanceCount = normalizeInstanceCount(node.data.instanceCount);
           const components: CostComponent[] = [
             { label: "인스턴스-시간", quantity: instanceCount, unitCostUsd: preset.monthlyCostUsd, subtotalUsd: preset.monthlyCostUsd * instanceCount },
           ];
@@ -300,14 +308,40 @@ export function summarizeArchitectureCost(
       resolvedCount += 1;
       totalMonthlyCostUsd += outcome.monthlyCostUsd;
       if (outcome.isPartial) isLowerBound = true;
+      if (node.type === "CDN") hasResolvedCdn = true;
+      if (node.type === "LOAD_BALANCER" && node.data.albRequestsPerConnection === undefined) {
+        hasResolvedAlbWithDefaultConn = true;
+      }
     } else {
       isLowerBound = true;
     }
   }
 
+  const userNode = nodes.find((node) => node.type === "USER");
+
+  // 2단계 후속: 지금 계산에 실제로 쓰인 가정만 담는다 — CDN/ALB가 없거나 미반영이면 해당 항목은 안 뜬다.
+  const costAssumptions: { label: string; note: string }[] = [];
+  if (hasResolvedCdn) {
+    costAssumptions.push({
+      label: "CloudFront",
+      note: "월 1TB·1천만 요청 무료 구간 적용 (계정당 한 번만 주어지는 무료량이라 여러 서비스를 쓰면 실제로는 덜 적용됨)",
+    });
+    if (userNode?.data.entryAvgResponseSizeKb === undefined) {
+      costAssumptions.push({
+        label: "CDN 응답 크기",
+        note: `평균 응답 크기 ${DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB}KB는 기본값(입구 노드에서 직접 지정 안 함)`,
+      });
+    }
+  }
+  if (hasResolvedAlbWithDefaultConn) {
+    costAssumptions.push({
+      label: "ALB",
+      note: `연결당 평균 요청 수 ${DEFAULT_ALB_REQUESTS_PER_CONNECTION}건은 기본값(직접 지정 안 함)`,
+    });
+  }
+
   // 비용 탭 하단의 "가격 기준일" 각주용 — 프리셋들은 한 번에 같이 수집돼서 보통 전부 같은 날짜/리전이다.
   const pricingSample = presets.find((preset) => preset.pricingFetchedAt !== undefined);
-  const userNode = nodes.find((node) => node.type === "USER");
 
   return {
     lines,
@@ -321,5 +355,6 @@ export function summarizeArchitectureCost(
     assumptionAvgRps: userNode?.data.entryAvgRps,
     assumptionAvgResponseSizeKb: userNode?.data.entryAvgResponseSizeKb ?? DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
     assumptionAvgResponseSizeIsDefault: userNode?.data.entryAvgResponseSizeKb === undefined,
+    costAssumptions,
   };
 }

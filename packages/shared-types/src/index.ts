@@ -4,5 +4,6 @@ export * from './auth.js';
 export * from './validation.js';
 export * from './simulation.js';
 export * from './component-tiers.js';
+export * from './effective-count.js';
 export * from './traffic-rps.js';
 export * from './usage-based-cost.js';

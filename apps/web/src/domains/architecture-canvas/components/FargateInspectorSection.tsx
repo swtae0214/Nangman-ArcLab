@@ -1,6 +1,6 @@
 "use client";
 
-import { formatMonthlyCostUsd } from "../node-cost";
+import { formatMonthlyCostUsd, normalizeInstanceCount } from "../node-cost";
 import type { SelectedElementInfo } from "../types";
 import { computeFargateCost, FARGATE_VALID_VCPU_OPTIONS, getFargateMemoryOptionsGb } from "../usage-based-cost";
 
@@ -22,7 +22,7 @@ export function FargateInspectorSection({
   const vcpu = elementInfo.fargateVcpu;
   const memoryOptions = vcpu !== undefined ? getFargateMemoryOptionsGb(vcpu) : [];
   const memoryGb = elementInfo.fargateMemoryGb;
-  const taskCount = elementInfo.instanceCount ?? 1;
+  const taskCount = normalizeInstanceCount(elementInfo.instanceCount);
   const cost = vcpu !== undefined && memoryGb !== undefined ? computeFargateCost({ vcpu, memoryGb, taskCount }) : null;
 
   return (
@@ -78,10 +78,7 @@ export function FargateInspectorSection({
             min={1}
             step={1}
             value={taskCount}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              onUpdateCapacitySettings(elementInfo.id, { instanceCount: Number.isFinite(next) && next >= 1 ? next : 1 });
-            }}
+            onChange={(event) => onUpdateCapacitySettings(elementInfo.id, { instanceCount: normalizeInstanceCount(Number(event.target.value)) })}
             className="w-20 rounded border border-gray-300 px-2 py-1 text-right text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
           />
         </label>

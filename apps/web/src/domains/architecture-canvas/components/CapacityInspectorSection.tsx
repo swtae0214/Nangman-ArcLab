@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useComponentPresets, useNodeCapacityPreview } from "../hooks/useCapacityCalculator";
-import { formatMonthlyCostUsd } from "../node-cost";
+import { formatMonthlyCostUsd, normalizeInstanceCount } from "../node-cost";
 import type { SelectedElementInfo } from "../types";
 
 const DEBOUNCE_MS = 300;
@@ -27,7 +27,7 @@ export function CapacityInspectorSection({
   const presetsQuery = useComponentPresets();
   const preview = useNodeCapacityPreview();
   const preset = presetsQuery.data?.find((candidate) => candidate.code === elementInfo.presetCode);
-  const instanceCount = elementInfo.instanceCount ?? 1;
+  const instanceCount = normalizeInstanceCount(elementInfo.instanceCount);
   const expectedRps = elementInfo.computedRps;
 
   // 1단계: Aurora/DocumentDB/Redshift/OpenSearch 같은 비용 전용 프리셋은 serviceRateRps가 없어서
@@ -65,10 +65,7 @@ export function CapacityInspectorSection({
             min={1}
             step={1}
             value={instanceCount}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              onUpdateCapacitySettings(elementInfo.id, { instanceCount: Number.isFinite(next) && next >= 1 ? next : 1 });
-            }}
+            onChange={(event) => onUpdateCapacitySettings(elementInfo.id, { instanceCount: normalizeInstanceCount(Number(event.target.value)) })}
             className="w-20 rounded border border-gray-300 px-2 py-1 text-right text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
           />
           대

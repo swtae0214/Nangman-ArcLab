@@ -44,4 +44,33 @@ describe('evaluateFargateRule', () => {
     expect(result.passed).toBe(true);
     expect(result.applicable).toBe(false);
   });
+
+  /**
+   * 2단계 후속: Fargate의 instanceCount는 AWS의 실제 "desired task count"라서, 노드 1개에
+   * instanceCount 5(태스크 5개)로 설정한 것도 유효한 이중화다 — 전에는 노드 개수만 세서 이 경우를
+   * 놓쳤다.
+   */
+  it('노드 1개 + instanceCount 5(태스크 5개)면 통과한다(유효 개수 5)', () => {
+    const result = evaluateFargateRule(
+      graph([
+        { id: 'svc1', type: 'ECS_SERVICE', position: { x: 0, y: 0 }, data: { label: 'Service' } },
+        { id: 'fg1', type: 'FARGATE', logicalGroupId: 'svc1', position: { x: 1, y: 0 }, data: { label: 'FG1', instanceCount: 5 } },
+      ]),
+    );
+
+    expect(result.passed).toBe(true);
+  });
+
+  it('instanceCount가 미정의면 노드 수만큼으로 센다(기존과 동일한 결과)', () => {
+    const result = evaluateFargateRule(
+      graph([
+        { id: 'svc1', type: 'ECS_SERVICE', position: { x: 0, y: 0 }, data: { label: 'Service' } },
+        { id: 'fg1', type: 'FARGATE', logicalGroupId: 'svc1', position: { x: 1, y: 0 }, data: { label: 'FG1' } },
+      ]),
+    );
+
+    // instanceCount 없는 노드 1개뿐이라 유효 개수는 1 — 2 미만이라 여전히 위반이다.
+    expect(result.passed).toBe(false);
+    expect(result.detail.nodeIds).toEqual(['fg1']);
+  });
 });

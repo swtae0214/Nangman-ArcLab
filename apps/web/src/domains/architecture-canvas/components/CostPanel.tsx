@@ -199,6 +199,13 @@ export function CostPanel({
   const needsInputLines = eligibleLines.filter((line) => line.unresolvedReason === "needs-input");
   const notSupportedLines = eligibleLines.filter((line) => line.unresolvedReason === "not-supported");
 
+  // 2단계 후속: "가장 큰 비용 항목과 비중" — 반영된 라인 중 월 비용이 가장 큰 것 하나와 총합 대비 비중.
+  const biggestLine =
+    summary.totalMonthlyCostUsd > 0
+      ? resolvedLines.reduce((max, line) => (line.monthlyCostUsd! > (max?.monthlyCostUsd ?? -Infinity) ? line : max), null as NodeCostLine | null)
+      : null;
+  const biggestLineSharePercent = biggestLine ? (biggestLine.monthlyCostUsd! / summary.totalMonthlyCostUsd) * 100 : null;
+
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3 dark:bg-gray-900">
       <div className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
@@ -217,6 +224,11 @@ export function CostPanel({
         <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
           계산 대상 {summary.eligibleCount}개 중 {summary.resolvedCount}개 반영
         </p>
+        {biggestLine && biggestLineSharePercent !== null && (
+          <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+            가장 큰 비용 항목: {biggestLine.label} ({biggestLineSharePercent.toFixed(0)}%)
+          </p>
+        )}
 
         <div className="mt-2 flex gap-0.5">
           {eligibleLines.map((line) => (
@@ -284,6 +296,19 @@ export function CostPanel({
       </details>
 
       {costFreeLines.length > 0 && <CostFreeGroup lines={costFreeLines} />}
+
+      {summary.costAssumptions.length > 0 && (
+        <div className="rounded-lg border border-dashed border-gray-300 p-2 text-[11px] text-gray-500 dark:border-gray-600 dark:text-gray-400">
+          <p className="mb-1 font-medium text-gray-600 dark:text-gray-300">비용에 영향을 주는 주요 가정</p>
+          <ul className="flex flex-col gap-0.5">
+            {summary.costAssumptions.map((assumption) => (
+              <li key={assumption.label}>
+                <span className="font-medium text-gray-600 dark:text-gray-300">{assumption.label}:</span> {assumption.note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {summary.assumptionUserNodeId && (
         <div className="rounded-lg border border-dashed border-gray-300 p-2 text-[11px] text-gray-500 dark:border-gray-600 dark:text-gray-400">

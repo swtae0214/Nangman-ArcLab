@@ -7,6 +7,7 @@ import {
   computeNodeRps,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  normalizeInstanceCount,
   PRESET_SELECTABLE_TYPES as PRESET_SELECTABLE_TYPES_LIST,
 } from '@nangman/shared-types';
 
@@ -40,7 +41,7 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
     if (PRESET_SELECTABLE_TYPES.has(node.type)) {
       const presetMonthlyCostUsd = node.data.presetCode ? presetsByCode.get(node.data.presetCode)?.monthlyCostUsd : undefined;
       // F4: 인스턴스 수를 지정했으면(기본값 1) 프리셋 단가에 그만큼 곱한다.
-      if (presetMonthlyCostUsd !== undefined) total += presetMonthlyCostUsd * (node.data.instanceCount ?? 1);
+      if (presetMonthlyCostUsd !== undefined) total += presetMonthlyCostUsd * normalizeInstanceCount(node.data.instanceCount);
       continue;
     }
 
@@ -70,7 +71,7 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
     total += computeFargateCost({
       vcpu: node.data.fargateVcpu,
       memoryGb: node.data.fargateMemoryGb,
-      taskCount: node.data.instanceCount ?? 1,
+      taskCount: normalizeInstanceCount(node.data.instanceCount),
     }).monthlyCostUsd;
   }
 

@@ -1,6 +1,6 @@
 import { COMPONENT_TYPES, type ComponentType } from '@nangman/shared-types';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 
 const TEXT_BOX_FONT_SIZES = ['sm', 'md', 'lg'] as const;
 const TRAFFIC_EDGE_KINDS = ['distribution', 'call', 'replication'] as const;
@@ -66,8 +66,12 @@ export class NodeDataDto {
   albAcceptPartialCost?: boolean;
 
   // F4: 프리셋 선택 가능 타입 전용 — 같은 프리셋을 몇 대 쓰는지(용량 계산 + 비용 둘 다에 쓰임).
+  // 2단계 후속: M/M/c의 c와 ASG-001/FARGATE-001의 유효 개수가 정수를 전제로 하므로(normalizeInstanceCount
+  // 참고), 저장 시점에 정수·1 이상만 받는다 — 저장본 감사 결과 이 필드를 쓰는 기존 데이터가 전부
+  // 비어있어서(2026-12-09 확인) 강화해도 기존 저장본이 거부될 일이 없다.
   @IsOptional()
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   instanceCount?: number;
 
   // 13단계: APP_RUNNER 전용 — App Runner 자체 오토스케일링 설정의 최소 인스턴스 수(min size).
