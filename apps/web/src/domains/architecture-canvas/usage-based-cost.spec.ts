@@ -4,16 +4,16 @@ import { computeAlbCost, computeCdnCost } from "./usage-based-cost";
 describe("computeCdnCost", () => {
   it("무료 전송 구간 안이면 전송 비용은 0이고, 요청 비용만 발생한다", () => {
     const result = computeCdnCost({ rps: 120, avgResponseSizeKb: 2.6 });
-    expect(result.monthlyRequests).toBeCloseTo(311_040_000, 0);
-    expect(result.monthlyTransferGb).toBeCloseTo(808.7, 1);
+    expect(result.monthlyRequests).toBeCloseTo(315_360_000, 0);
+    expect(result.monthlyTransferGb).toBeCloseTo(819.9, 1);
     expect(result.transferCostUsd).toBe(0);
-    expect(result.requestCostUsd).toBeCloseTo(361.25, 1);
-    expect(result.monthlyCostUsd).toBeCloseTo(361.25, 1);
+    expect(result.requestCostUsd).toBeCloseTo(366.43, 1);
+    expect(result.monthlyCostUsd).toBeCloseTo(366.43, 1);
   });
 
   it("무료 요청 구간(월 1천만 건) 안이면 요청 비용도 0이다", () => {
     const result = computeCdnCost({ rps: 1, avgResponseSizeKb: 1 });
-    expect(result.monthlyRequests).toBeCloseTo(2_592_000, 0);
+    expect(result.monthlyRequests).toBeCloseTo(2_628_000, 0);
     expect(result.requestCostUsd).toBe(0);
   });
 

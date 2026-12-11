@@ -10,8 +10,12 @@
  *   ("Hong Kong, Indonesia, Philippines, Singapore, South Korea, Taiwan, Thailand, Malaysia, and Vietnam" 열 — 대한민국 포함)
  */
 
-/** "전체 트래픽" 패널의 월 요청 수/전송량 계산도 CDN 비용 계산과 같은 가정(30일)을 쓰므로 함께 내보낸다. */
-export const SECONDS_PER_MONTH = 30 * 24 * 60 * 60;
+/**
+ * 성우 결정(2026-12-11): "한 달"의 길이를 Fargate/NAT Gateway의 시간당 요금 계산과 같은 기준(AWS가
+ * 공식적으로 쓰는 월평균 730시간 = 365일/12개월)으로 통일한다. CDN 월 요청 수/전송량, NAT 월 처리량,
+ * "전체 트래픽" 패널 계산이 전부 이 상수를 함께 쓴다.
+ */
+export const SECONDS_PER_MONTH = 730 * 60 * 60;
 /** 이 파일의 GB 계산은 모두 10진 단위(1GB = 1,000,000KB)를 쓴다 — AWS 가격표 예시 계산과 같은 방식. */
 export const KB_PER_GB = 1_000_000;
 
