@@ -1,9 +1,10 @@
 import { COMPONENT_TYPES, type ComponentType } from '@nangman/shared-types';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 const TEXT_BOX_FONT_SIZES = ['sm', 'md', 'lg'] as const;
 const TRAFFIC_EDGE_KINDS = ['distribution', 'call', 'replication'] as const;
+const LAMBDA_ARCHITECTURES = ['x86_64', 'arm64'] as const;
 
 export class PositionDto {
   @IsNumber()
@@ -97,6 +98,22 @@ export class NodeDataDto {
   @IsOptional()
   @IsNumber()
   natAvgPayloadKbPerCall?: number;
+
+  // 3단계: LAMBDA 전용 — 메모리(MB, AWS가 허용하는 128~10,240 범위의 정수만).
+  @IsOptional()
+  @IsInt()
+  @Min(128)
+  @Max(10_240)
+  lambdaMemoryMb?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  lambdaAvgDurationMs?: number;
+
+  @IsOptional()
+  @IsIn(LAMBDA_ARCHITECTURES)
+  lambdaArchitecture?: (typeof LAMBDA_ARCHITECTURES)[number];
 }
 
 export class GraphNodeDto {

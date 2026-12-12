@@ -40,4 +40,21 @@ describe("graphToFlow/flowToGraph 왕복", () => {
     const roundTripped = flowToGraph(nodes, edges);
     expect(roundTripped.nodes[0]!.data.natAvgPayloadKbPerCall).toBe(10);
   });
+
+  it("LAMBDA의 메모리/평균 실행 시간/아키텍처가 저장 후 불러오기 왕복에서 유지된다", () => {
+    const graph: ArchitectureGraph = {
+      nodes: [node("fn1", "LAMBDA", { lambdaMemoryMb: 256, lambdaAvgDurationMs: 50, lambdaArchitecture: "arm64" })],
+      edges: [],
+    };
+
+    const { nodes, edges } = graphToFlow(graph);
+    expect(nodes[0]!.data.lambdaMemoryMb).toBe(256);
+    expect(nodes[0]!.data.lambdaAvgDurationMs).toBe(50);
+    expect(nodes[0]!.data.lambdaArchitecture).toBe("arm64");
+
+    const roundTripped = flowToGraph(nodes, edges);
+    expect(roundTripped.nodes[0]!.data.lambdaMemoryMb).toBe(256);
+    expect(roundTripped.nodes[0]!.data.lambdaAvgDurationMs).toBe(50);
+    expect(roundTripped.nodes[0]!.data.lambdaArchitecture).toBe("arm64");
+  });
 });

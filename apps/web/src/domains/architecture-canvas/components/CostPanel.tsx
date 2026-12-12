@@ -243,9 +243,10 @@ export function CostPanel({
 
         <p className="mt-2 text-[11px] text-gray-400 dark:text-gray-500">
           가격 기준일 {formatPricingDate(summary.pricingFetchedAt)} · {summary.pricingRegion ?? "리전 미상"} · 온디맨드. 빠진
-          항목이 채워지면 이 값이 올라가요. ALB·Fargate·NAT Gateway는 us-east-1 기준으로 별도 확인한
-          가격이고(NAT Gateway는 2026-12-08 확인), CDN(CloudFront)은 AWS 리전이 아니라 &ldquo;대한민국 포함&rdquo;
-          가격 그룹 기준이에요.
+          항목이 채워지면 이 값이 올라가요. ALB·Fargate·NAT Gateway·Lambda는 us-east-1 기준으로 별도
+          확인한 가격이고(NAT Gateway는 2026-12-08, Lambda는 2026-12-10 확인), CDN(CloudFront)은 AWS
+          리전이 아니라 &ldquo;대한민국 포함&rdquo; 가격 그룹 기준이에요. CDN·Lambda 비용에는 각 서비스의
+          상시 무료 제공량이 반영돼 있어요(행 아래 안내 참고).
         </p>
       </div>
 

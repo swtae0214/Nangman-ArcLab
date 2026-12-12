@@ -275,3 +275,78 @@ export function computeFargateCost(input: FargateCostInput): FargateCostResult {
     monthlyCostUsd: Math.round((vcpuMonthlyCostUsd + memoryMonthlyCostUsd) * 100) / 100,
   };
 }
+
+// ── Lambda ─────────────────────────────────────────────────────────────────
+
+/**
+ * 3단계: Lambda는 "요청 요금 + 실행 시간(GB-초) 요금" 구조다. 가격은 AWS Price List Bulk API에서
+ * 직접 확인(2026-12-10, us-east-1, 리전 "US East (Northern Virginia)", servicecode "AWSLambda",
+ * SKU "GU2ZS9HVP6QTQ7KE"(요청, usagetype "Request") / "TG3M4CAGBA3NYQBH"(실행시간 x86_64,
+ * usagetype "Lambda-GB-Second") / "72SBSFWPMDTH8S3J"(실행시간 arm64, usagetype
+ * "Lambda-GB-Second-ARM")). 실행 시간 요금은 누진 구간(Tier)이 있지만 x86 기준 월 60억 GB-초,
+ * arm64 기준 월 75억 GB-초까지 이 단가가 그대로 적용돼서 학습 규모에서는 영향이 없다.
+ * 출처: https://aws.amazon.com/lambda/pricing/
+ *
+ * 무료 제공량(월 100만 요청 + 40만 GB-초, 상시)은 CDN과 같은 이유로 반영한다(성우 결정,
+ * 2026-12-11) — 계정을 여러 서비스가 공유하는 엔터프라이즈가 아니라, 계정 하나를 이 설계에만
+ * 쓰는 개인/학습 용도를 가정하기 때문이다. 다만 그 계정이 이 다이어그램 밖에서 이미 무료
+ * 제공량을 썼을 수 있다는 걸 호출하는 쪽(node-cost.ts)이 isPartial/partialNote로 알려야 한다.
+ */
+export const LAMBDA_REQUEST_USD = 0.0000002;
+export const LAMBDA_GB_SECOND_X86_USD = 0.0000166667;
+export const LAMBDA_GB_SECOND_ARM_USD = 0.0000133334;
+export const LAMBDA_FREE_REQUESTS_PER_MONTH = 1_000_000;
+export const LAMBDA_FREE_GB_SECONDS_PER_MONTH = 400_000;
+
+export const LAMBDA_MIN_MEMORY_MB = 128;
+export const LAMBDA_MAX_MEMORY_MB = 10_240;
+/** AWS Lambda 콘솔이 함수를 새로 만들 때 기본으로 채워주는 값 — 가정이 아니라 AWS 기본값. */
+export const DEFAULT_LAMBDA_MEMORY_MB = 128;
+/** 가정값(출처 없는 판단값) — 가벼운 REST/JSON API 핸들러 기준. NAT의 호출당 평균 바이트와 같은 성격. */
+export const DEFAULT_LAMBDA_AVG_DURATION_MS = 200;
+export type LambdaArchitecture = "x86_64" | "arm64";
+/** 가정값 — AWS Lambda 함수를 새로 만들 때 기본으로 선택되는 아키텍처. */
+export const DEFAULT_LAMBDA_ARCHITECTURE: LambdaArchitecture = "x86_64";
+
+/** 메모리(MB)를 AWS가 허용하는 범위(128~10,240MB)의 정수로 보정한다. */
+export function normalizeLambdaMemoryMb(memoryMb: number): number {
+  const clamped = Math.min(LAMBDA_MAX_MEMORY_MB, Math.max(LAMBDA_MIN_MEMORY_MB, memoryMb));
+  return Math.round(clamped);
+}
+
+export interface LambdaCostInput {
+  /** 이 Lambda 노드로 들어오는(= node.in, 엣지 기준) RPS. 들어오는 선이 없으면 0. */
+  rps: number;
+  memoryMb: number;
+  avgDurationMs: number;
+  architecture: LambdaArchitecture;
+}
+
+export interface LambdaCostResult {
+  monthlyInvocations: number;
+  monthlyGbSeconds: number;
+  requestCostUsd: number;
+  durationCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeLambdaCost(input: LambdaCostInput): LambdaCostResult {
+  const memoryMb = normalizeLambdaMemoryMb(input.memoryMb);
+  const monthlyInvocations = input.rps * SECONDS_PER_MONTH;
+  const monthlyGbSeconds = monthlyInvocations * (memoryMb / 1024) * (input.avgDurationMs / 1000);
+
+  const billableRequests = Math.max(0, monthlyInvocations - LAMBDA_FREE_REQUESTS_PER_MONTH);
+  const billableGbSeconds = Math.max(0, monthlyGbSeconds - LAMBDA_FREE_GB_SECONDS_PER_MONTH);
+  const gbSecondRate = input.architecture === "arm64" ? LAMBDA_GB_SECOND_ARM_USD : LAMBDA_GB_SECOND_X86_USD;
+
+  const requestCostUsd = billableRequests * LAMBDA_REQUEST_USD;
+  const durationCostUsd = billableGbSeconds * gbSecondRate;
+
+  return {
+    monthlyInvocations: Math.round(monthlyInvocations * 100) / 100,
+    monthlyGbSeconds: Math.round(monthlyGbSeconds * 100) / 100,
+    requestCostUsd: Math.round(requestCostUsd * 100) / 100,
+    durationCostUsd: Math.round(durationCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round((requestCostUsd + durationCostUsd) * 100) / 100,
+  };
+}

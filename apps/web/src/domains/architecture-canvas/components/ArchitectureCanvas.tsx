@@ -112,6 +112,9 @@ export interface ArchitectureCanvasHandle {
       fargateVcpu?: number;
       fargateMemoryGb?: number;
       natAvgPayloadKbPerCall?: number;
+      lambdaMemoryMb?: number;
+      lambdaAvgDurationMs?: number;
+      lambdaArchitecture?: "x86_64" | "arm64";
     },
   ) => void;
   /** F4: 프리셋 선택 가능 타입의 인스턴스 수를 우측 패널(용량 섹션)에서 바로 고칠 수 있게 해주는 통로. */
@@ -774,6 +777,13 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
       ...(node.type === "USER" ? { entryAvgRps: node.data.entryAvgRps, entryPeakMultiplier: node.data.entryPeakMultiplier } : {}),
       ...(node.type === "CDN" ? { cdnCacheHitRatioPercent: node.data.cdnCacheHitRatioPercent } : {}),
       ...(node.type === "NAT_GATEWAY" ? { natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall } : {}),
+      ...(node.type === "LAMBDA"
+        ? {
+            lambdaMemoryMb: node.data.lambdaMemoryMb,
+            lambdaAvgDurationMs: node.data.lambdaAvgDurationMs,
+            lambdaArchitecture: node.data.lambdaArchitecture,
+          }
+        : {}),
       ...(node.type === "LOAD_BALANCER"
         ? {
             albConnectionReuse: node.data.albConnectionReuse,

@@ -53,14 +53,29 @@ describe("summarizeArchitectureCost — 0단계 회귀 테스트", () => {
 /**
  * 2단계 후속: "비용에 영향을 주는 주요 가정" — 코드가 실제로 반영한 것만 담아야 하므로, CDN/ALB가
  * 캔버스에 없거나 아직 계산되지 않았을 때는 비어 있어야 하고, ALB는 무료 제공량 로직이 없으니
- * 어떤 경우에도 그 문구가 섞여 들어가면 안 된다.
+ * 어떤 경우에도 그 문구가 섞여 들어가면 안 된다. 성우 결정(2026-12-11): CDN/Lambda의 무료 제공량
+ * 반영 사실은 이 요약란이 아니라 해당 줄의 isPartial/partialNote로 옮겼다(놓치기 쉬워서) — 그
+ * 이동을 "CDN이 isPartial·프리티어 문구를 함께 반환한다" 테스트로 고정해둔다.
  */
 describe("summarizeArchitectureCost — 2단계 후속: 비용에 영향을 주는 주요 가정", () => {
-  it("CDN이 계산되면 CloudFront 무료 구간 가정을 포함한다", () => {
+  it("CDN이 계산되면 isPartial과 프리티어 반영 문구를 함께 반환한다(요약란이 아니라 행 바로 아래)", () => {
     const nodes = [node("cdn1", "CDN")];
     const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["cdn1", 100]]));
+    const line = summary.lines[0]!;
 
-    expect(summary.costAssumptions.map((a) => a.label)).toContain("CloudFront");
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("프리티어");
+    expect(summary.isLowerBound).toBe(true);
+    expect(summary.costAssumptions.map((a) => a.label)).not.toContain("CloudFront");
+  });
+
+  it("CDN에 들어오는 RPS가 0이면 프리티어 문구 대신 '트래픽 연결 없음'을 반환한다", () => {
+    const nodes = [node("cdn1", "CDN")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["cdn1", 0]]));
+    const line = summary.lines[0]!;
+
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("트래픽 연결 없음");
   });
 
   it("CDN도 ALB도 없으면 가정 목록이 비어 있다", () => {
@@ -215,9 +230,71 @@ describe("summarizeArchitectureCost — 3단계: NAT_GATEWAY", () => {
   });
 });
 
-describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
-  it("COST_RELEVANT_TYPES에 없는 타입(LAMBDA)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
+/**
+ * 3단계: Lambda — 요청 요금 + 실행 시간(GB-초) 요금. NAT Gateway와 달리 고정 요금이 없어서,
+ * 들어오는 RPS가 0이면 비용도 정말 0원이지만, "계산을 못 해서 빠졌다"와 구분되게 표시해야 한다.
+ */
+describe("summarizeArchitectureCost — 3단계: LAMBDA", () => {
+  it("들어오는 RPS가 있으면 요청 요금 + 실행 시간 요금 두 구성요소로 계산되고, 프리티어 반영 문구가 붙는다", () => {
+    const summary = summarizeArchitectureCost([node("fn1", "LAMBDA")], PRESETS, new Map([["fn1", 100]]));
+    const line = summary.lines[0]!;
+
+    expect(line.unresolvedReason).toBeUndefined();
+    expect(line.components).toHaveLength(2);
+    expect(line.components!.map((component) => component.label)).toEqual(["요청", "실행 시간(GB-초)"]);
+    expect(line.monthlyCostUsd).toBeCloseTo(line.components!.reduce((sum, component) => sum + component.subtotalUsd, 0), 5);
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("프리티어");
+    expect(summary.isLowerBound).toBe(true);
+  });
+
+  it("들어오는 RPS가 0이면 비용은 정말 0원이지만 '트래픽 연결 없음' 안내가 붙는다", () => {
+    const summary = summarizeArchitectureCost([node("fn1", "LAMBDA")], PRESETS, new Map([["fn1", 0]]));
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBe(0);
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("트래픽 연결 없음");
+  });
+
+  it("rpsByNodeId 자체가 없어도(전파 정보 없음) 0으로 보고 계산한다(needs-input으로 막지 않음)", () => {
     const summary = summarizeArchitectureCost([node("fn1", "LAMBDA")], PRESETS);
+    const line = summary.lines[0]!;
+
+    expect(line.unresolvedReason).toBeUndefined();
+    expect(line.monthlyCostUsd).toBe(0);
+  });
+
+  it("메모리·실행 시간·아키텍처 중 하나라도 직접 지정하지 않으면 Lambda 기본값 가정을 포함하고, 전부 지정하면 빠진다", () => {
+    const withDefaults = summarizeArchitectureCost([node("fn1", "LAMBDA")], PRESETS, new Map([["fn1", 100]]));
+    expect(withDefaults.costAssumptions.map((a) => a.label)).toContain("Lambda");
+
+    const withExplicit = summarizeArchitectureCost(
+      [node("fn1", "LAMBDA", { label: "Fn", lambdaMemoryMb: 256, lambdaAvgDurationMs: 50, lambdaArchitecture: "arm64" })],
+      PRESETS,
+      new Map([["fn1", 100]]),
+    );
+    expect(withExplicit.costAssumptions.map((a) => a.label)).not.toContain("Lambda");
+  });
+
+  it("arm64가 x86_64보다 실행 시간 단가가 싸서 같은 입력이면 비용이 더 낮다", () => {
+    const x86 = summarizeArchitectureCost(
+      [node("fn1", "LAMBDA", { label: "Fn", lambdaArchitecture: "x86_64" })],
+      PRESETS,
+      new Map([["fn1", 1000]]),
+    );
+    const arm = summarizeArchitectureCost(
+      [node("fn1", "LAMBDA", { label: "Fn", lambdaArchitecture: "arm64" })],
+      PRESETS,
+      new Map([["fn1", 1000]]),
+    );
+    expect(arm.totalMonthlyCostUsd).toBeLessThan(x86.totalMonthlyCostUsd);
+  });
+});
+
+describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
+  it("COST_RELEVANT_TYPES에 없는 타입(DYNAMODB)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("fn1", "DYNAMODB")], PRESETS);
 
     expect(summary.lines).toHaveLength(1);
     expect(summary.eligibleCount).toBe(1);

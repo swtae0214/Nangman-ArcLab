@@ -13,6 +13,7 @@ import { CdnInspectorSection } from "./CdnInspectorSection";
 import { FargateInspectorSection } from "./FargateInspectorSection";
 import { IamInspectorSection } from "./IamInspectorSection";
 import { computeGlobalMonthlyFigures, GlobalTrafficSummarySection } from "./GlobalTrafficSummarySection";
+import { LambdaInspectorSection } from "./LambdaInspectorSection";
 import { LoadBalancerInspectorSection } from "./LoadBalancerInspectorSection";
 import { NatGatewayInspectorSection } from "./NatGatewayInspectorSection";
 import { QueueInspectorSection } from "./QueueInspectorSection";
@@ -40,6 +41,9 @@ interface SelectionDetailPanelProps {
       fargateVcpu?: number;
       fargateMemoryGb?: number;
       natAvgPayloadKbPerCall?: number;
+      lambdaMemoryMb?: number;
+      lambdaAvgDurationMs?: number;
+      lambdaArchitecture?: "x86_64" | "arm64";
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -429,6 +433,10 @@ export function SelectionDetailPanel({
 
       {elementInfo.type === "NAT_GATEWAY" && (
         <NatGatewayInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
+      )}
+
+      {elementInfo.type === "LAMBDA" && (
+        <LambdaInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
       )}
 
       {PRESET_SELECTABLE_TYPES.includes(elementInfo.type) && (

@@ -126,4 +126,23 @@ describe('estimateMonthlyCostUsd', () => {
       expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
     });
   });
+
+  /**
+   * 3단계: Lambda — NAT Gateway처럼 들어오는 트래픽 선이 없어도 건너뛰지 않고 0으로 계산한다.
+   * 다만 Lambda는 고정 요금이 없어서, 그 경우 비용은 정말 0이다(NAT와 다름).
+   */
+  describe('3단계: LAMBDA', () => {
+    it('들어오는 트래픽이 무료 구간을 넘으면 요청 요금 + 실행 시간 요금을 더한다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('fn', 'LAMBDA')],
+        edges: [{ id: 'e1', source: 'web', target: 'fn' }],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('연결된 트래픽 경로가 없으면 0을 더한다(고정 요금이 없어서 NAT Gateway와 다름)', () => {
+      const graph: ArchitectureGraph = { nodes: [node('fn', 'LAMBDA')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+  });
 });

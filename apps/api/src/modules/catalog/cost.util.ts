@@ -4,10 +4,14 @@ import {
   computeAlbCost,
   computeCdnCost,
   computeFargateCost,
+  computeLambdaCost,
   computeNatGatewayCost,
   computeNodeRps,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_LAMBDA_ARCHITECTURE,
+  DEFAULT_LAMBDA_AVG_DURATION_MS,
+  DEFAULT_LAMBDA_MEMORY_MB,
   DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL,
   normalizeInstanceCount,
   PRESET_SELECTABLE_TYPES as PRESET_SELECTABLE_TYPES_LIST,
@@ -53,6 +57,17 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       const rps = rpsByNodeId.get(node.id) ?? 0;
       const avgPayloadKbPerCall = node.data.natAvgPayloadKbPerCall ?? DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL;
       total += computeNatGatewayCost({ rps, avgPayloadKbPerCall }).monthlyCostUsd;
+      continue;
+    }
+
+    // 3단계: Lambda는 NAT Gateway처럼 들어오는 트래픽 선이 없으면 0으로 보고 계속 계산한다(고정
+    // 요금은 없지만, rps가 없다고 건너뛰면 "계산 안 됨"과 "트래픽이 없어서 0원"을 구분할 수 없다).
+    if (node.type === 'LAMBDA') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      const memoryMb = node.data.lambdaMemoryMb ?? DEFAULT_LAMBDA_MEMORY_MB;
+      const avgDurationMs = node.data.lambdaAvgDurationMs ?? DEFAULT_LAMBDA_AVG_DURATION_MS;
+      const architecture = node.data.lambdaArchitecture ?? DEFAULT_LAMBDA_ARCHITECTURE;
+      total += computeLambdaCost({ rps, memoryMb, avgDurationMs, architecture }).monthlyCostUsd;
       continue;
     }
 

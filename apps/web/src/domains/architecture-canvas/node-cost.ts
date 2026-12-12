@@ -5,9 +5,13 @@ import {
   computeAlbCost,
   computeCdnCost,
   computeFargateCost,
+  computeLambdaCost,
   computeNatGatewayCost,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_LAMBDA_ARCHITECTURE,
+  DEFAULT_LAMBDA_AVG_DURATION_MS,
+  DEFAULT_LAMBDA_MEMORY_MB,
   DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL,
 } from "./usage-based-cost";
 
@@ -34,6 +38,23 @@ const A1_EXCLUDED_ITEMS_NOTE = "스토리지·IOPS·백업·서버리스 모드 
 
 /** 2단계: Fargate 비용 계산이 반영하지 않는 항목 — 퍼블릭 IPv4와 임시 스토리지는 쓰는 사람이 많지 않거나 기본 무료 구간이 넉넉해서 범위 밖으로 뺐다. */
 const FARGATE_EXCLUDED_ITEMS_NOTE = "퍼블릭 IPv4 요금 미반영(태스크당 시간당 $0.005) · 임시 스토리지(ephemeral storage) 요금 미반영(기본 20GB 무료)";
+
+/** 3단계: Lambda 비용 계산이 반영하지 않는 항목 — Provisioned Concurrency 등은 범위 밖(백로그)으로 뺐다. */
+const LAMBDA_EXCLUDED_ITEMS_NOTE_BASE =
+  "Provisioned Concurrency 요금 미반영 · 임시 스토리지(512MB 초과분) 요금 미반영 · SnapStart 요금 미반영 · Lambda@Edge 요금 미반영 · 데이터 전송 요금 미반영 · API Gateway 등 앞단 서비스 요금 미반영";
+
+/**
+ * 성우 결정(2026-12-11): CDN/Lambda의 무료 제공량은 "계정 하나 = 이 다이어그램 하나"인 개인/학습용
+ * 전제에서는 반영하는 쪽이 더 정확한 추정이지만, 그 계정이 이 다이어그램 밖에서 이미 무료 제공량을
+ * 썼을 수 있다는 불확실성은 여전히 남는다 — 그래서 isPartial로 표시해 전체 합계의 "하한값" 배지가
+ * 같이 켜지게 한다(행 바로 아래 문구만으로는 놓칠 수 있어서).
+ */
+const CDN_FREE_TIER_PARTIAL_NOTE =
+  "프리티어(월 1TB 전송 + 1천만 요청) 반영됨 — 계정별로 이미 다른 용도로 쓴 프리티어가 있으면 실제 청구액은 더 클 수 있어요";
+const LAMBDA_FREE_TIER_PARTIAL_NOTE =
+  "프리티어(월 100만 요청 + 40만 GB-초) 반영됨 — 계정별로 이미 다른 용도로 쓴 프리티어가 있으면 실제 청구액은 더 클 수 있어요";
+/** NAT와 같은 문구 — 고정 요금이 없는 타입(CDN/Lambda)에서 트래픽이 0이면 "계산 안 됨"이 아니라 "정말 0"임을 분명히 한다. */
+const NO_TRAFFIC_PARTIAL_NOTE = "트래픽 연결 없음: 처리량 0";
 
 /**
  * 0단계(비용 커버리지 표시): AWS가 이 리소스 자체에는 원래 요금을 부과하지 않는 타입 — "아직 가격을
@@ -177,7 +198,10 @@ function computeUsageBasedOutcome(node: FlowNode, nodes: FlowNode[], rpsByNodeId
     // F7(A4): 평균 응답 크기를 안 정했으면 기본값(2.6KB, 시안 기준)으로 계산한다 — 더는 입력을
     // 기다리며 "계산 불가"로 막지 않는다.
     const avgResponseSizeKb = nodes.find((candidate) => candidate.type === "USER")?.data.entryAvgResponseSizeKb ?? DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB;
-    return { monthlyCostUsd: computeCdnCost({ rps, avgResponseSizeKb }).monthlyCostUsd };
+    const monthlyCostUsd = computeCdnCost({ rps, avgResponseSizeKb }).monthlyCostUsd;
+    return rps === 0
+      ? { monthlyCostUsd, isPartial: true, partialNote: NO_TRAFFIC_PARTIAL_NOTE }
+      : { monthlyCostUsd, isPartial: true, partialNote: CDN_FREE_TIER_PARTIAL_NOTE };
   }
 
   if (node.type === "LOAD_BALANCER") {
@@ -250,6 +274,45 @@ function computeNatGatewayOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<stri
   };
 }
 
+/**
+ * 3단계: Lambda는 NAT Gateway와 달리 고정 요금이 없어서, 들어오는 RPS가 0이면 실제로 $0이 맞다.
+ * 다만 "계산을 못 해서 빠졌다"와 "정말 트래픽이 없어서 0원이다"를 구분해 보여줘야 해서 NAT와 같은
+ * 방식으로 partialNote를 쓴다. instanceCount는 곱하지 않는다(Lambda는 자동 확장이라 "몇 대"라는
+ * 개념이 없음 — NAT와 동일).
+ */
+function computeLambdaOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const memoryMb = node.data.lambdaMemoryMb ?? DEFAULT_LAMBDA_MEMORY_MB;
+  const avgDurationMs = node.data.lambdaAvgDurationMs ?? DEFAULT_LAMBDA_AVG_DURATION_MS;
+  const architecture = node.data.lambdaArchitecture ?? DEFAULT_LAMBDA_ARCHITECTURE;
+  const result = computeLambdaCost({ rps, memoryMb, avgDurationMs, architecture });
+
+  const components: CostComponent[] = [
+    {
+      label: "요청",
+      quantity: result.monthlyInvocations,
+      unitCostUsd: result.monthlyInvocations > 0 ? result.requestCostUsd / result.monthlyInvocations : 0,
+      subtotalUsd: result.requestCostUsd,
+    },
+    {
+      label: "실행 시간(GB-초)",
+      quantity: result.monthlyGbSeconds,
+      unitCostUsd: result.monthlyGbSeconds > 0 ? result.durationCostUsd / result.monthlyGbSeconds : 0,
+      subtotalUsd: result.durationCostUsd,
+    },
+  ];
+
+  const excludedItemsNote = `월 약 ${Math.round(result.monthlyInvocations).toLocaleString()}건 호출(가정) · ${LAMBDA_EXCLUDED_ITEMS_NOTE_BASE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    isPartial: true,
+    partialNote: rps === 0 ? NO_TRAFFIC_PARTIAL_NOTE : LAMBDA_FREE_TIER_PARTIAL_NOTE,
+  };
+}
+
 /** 0단계: costFree 라인에 붙일 안내 문구 — ECS만 "하위 컴퓨트에서 계산"으로 따로 설명한다. */
 function costFreeNoteFor(type: ComponentType): string {
   if (type === "ECS") return "ECS 자체 요금 없음 · 하위 컴퓨트(EC2/Fargate)에서 계산돼요";
@@ -271,6 +334,7 @@ export function summarizeArchitectureCost(
   let hasResolvedCdn = false;
   let hasResolvedAlbWithDefaultConn = false;
   let hasResolvedNatWithDefaultPayload = false;
+  let hasResolvedLambdaWithDefaults = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -328,6 +392,8 @@ export function summarizeArchitectureCost(
       outcome = computeFargateOutcome(node);
     } else if (node.type === "NAT_GATEWAY") {
       outcome = computeNatGatewayOutcome(node, rpsByNodeId);
+    } else if (node.type === "LAMBDA") {
+      outcome = computeLambdaOutcome(node, rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -351,6 +417,12 @@ export function summarizeArchitectureCost(
       if (node.type === "NAT_GATEWAY" && node.data.natAvgPayloadKbPerCall === undefined) {
         hasResolvedNatWithDefaultPayload = true;
       }
+      if (
+        node.type === "LAMBDA" &&
+        (node.data.lambdaMemoryMb === undefined || node.data.lambdaAvgDurationMs === undefined || node.data.lambdaArchitecture === undefined)
+      ) {
+        hasResolvedLambdaWithDefaults = true;
+      }
     } else {
       isLowerBound = true;
     }
@@ -361,10 +433,9 @@ export function summarizeArchitectureCost(
   // 2단계 후속: 지금 계산에 실제로 쓰인 가정만 담는다 — CDN/ALB가 없거나 미반영이면 해당 항목은 안 뜬다.
   const costAssumptions: { label: string; note: string }[] = [];
   if (hasResolvedCdn) {
-    costAssumptions.push({
-      label: "CloudFront",
-      note: "월 1TB·1천만 요청 무료 구간 적용 (계정당 한 번만 주어지는 무료량이라 여러 서비스를 쓰면 실제로는 덜 적용됨)",
-    });
+    // 성우 결정(2026-12-11): 프리티어 반영 사실은 costAssumptions(요약란)가 아니라 해당 줄의
+    // isPartial/partialNote로 옮겼다(computeUsageBasedOutcome의 CDN 분기) — 요약란은 지나치기 쉬워서,
+    // 그 리소스 비용 줄 바로 아래 + 전체 합계의 "하한값" 배지가 같이 뜨는 쪽이 더 잘 보인다.
     if (userNode?.data.entryAvgResponseSizeKb === undefined) {
       costAssumptions.push({
         label: "CDN 응답 크기",
@@ -382,6 +453,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "NAT Gateway",
       note: `호출당 평균 처리 바이트(요청+응답 합계) ${DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL}KB는 기본값(직접 지정 안 함)`,
+    });
+  }
+  if (hasResolvedLambdaWithDefaults) {
+    costAssumptions.push({
+      label: "Lambda",
+      note: `메모리 ${DEFAULT_LAMBDA_MEMORY_MB}MB(AWS 기본값)·평균 실행 시간 ${DEFAULT_LAMBDA_AVG_DURATION_MS}ms(가정)·아키텍처 ${DEFAULT_LAMBDA_ARCHITECTURE}(가정) 중 직접 지정하지 않은 값이 있어요`,
     });
   }
 

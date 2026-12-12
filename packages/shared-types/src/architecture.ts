@@ -219,6 +219,21 @@ export interface GraphNode {
      * DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL(5KB, 가정값) 참고.
      */
     natAvgPayloadKbPerCall?: number;
+    /**
+     * 3단계: LAMBDA 전용 — 메모리 크기(MB, 128~10,240). usage-based-cost.ts의
+     * DEFAULT_LAMBDA_MEMORY_MB(128MB, AWS 콘솔 기본값) 참고.
+     */
+    lambdaMemoryMb?: number;
+    /**
+     * 3단계: LAMBDA 전용 — 평균 실행 시간(ms). usage-based-cost.ts의
+     * DEFAULT_LAMBDA_AVG_DURATION_MS(200ms, 가정값) 참고.
+     */
+    lambdaAvgDurationMs?: number;
+    /**
+     * 3단계: LAMBDA 전용 — 아키텍처(x86_64/arm64). usage-based-cost.ts의
+     * DEFAULT_LAMBDA_ARCHITECTURE(x86_64, 가정값) 참고.
+     */
+    lambdaArchitecture?: 'x86_64' | 'arm64';
   };
 }
 

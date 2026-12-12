@@ -52,6 +52,12 @@ export interface FlowNodeData extends Record<string, unknown> {
   blockedTargetIds?: string[];
   /** 3단계: NAT_GATEWAY 전용 — 호출(요청+응답 합계) 1건당 평균 처리 바이트(KB). 기본값 5KB(가정). */
   natAvgPayloadKbPerCall?: number;
+  /** 3단계: LAMBDA 전용 — 메모리(MB, 128~10,240). 기본값 128MB(AWS 기본값). */
+  lambdaMemoryMb?: number;
+  /** 3단계: LAMBDA 전용 — 평균 실행 시간(ms). 기본값 200ms(가정). */
+  lambdaAvgDurationMs?: number;
+  /** 3단계: LAMBDA 전용 — 아키텍처. 기본값 x86_64(가정). */
+  lambdaArchitecture?: "x86_64" | "arm64";
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -116,6 +122,12 @@ export interface SelectedElementInfo {
   albAcceptPartialCost?: boolean;
   /** 3단계: NAT_GATEWAY 노드일 때만 값이 있다 — 호출당 평균 처리 바이트(KB). */
   natAvgPayloadKbPerCall?: number;
+  /** 3단계: LAMBDA 노드일 때만 값이 있다 — 메모리(MB). */
+  lambdaMemoryMb?: number;
+  /** 3단계: LAMBDA 노드일 때만 값이 있다 — 평균 실행 시간(ms). */
+  lambdaAvgDurationMs?: number;
+  /** 3단계: LAMBDA 노드일 때만 값이 있다 — 아키텍처. */
+  lambdaArchitecture?: "x86_64" | "arm64";
   /** F4: 프리셋 선택 가능 타입(WEB_SERVER/DB_PRIMARY/DB_REPLICA/CACHE) 노드일 때만 값이 있다. */
   presetCode?: string;
   /** F4: 위와 같은 타입 전용 — 같은 프리셋을 몇 대 쓰는지. */
@@ -182,6 +194,9 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         queueConsumerThroughputRps: node.data.queueConsumerThroughputRps,
         blockedTargetIds: node.data.blockedTargetIds,
         natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall,
+        lambdaMemoryMb: node.data.lambdaMemoryMb,
+        lambdaAvgDurationMs: node.data.lambdaAvgDurationMs,
+        lambdaArchitecture: node.data.lambdaArchitecture,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -248,6 +263,9 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.queueConsumerThroughputRps != null ? { queueConsumerThroughputRps: node.data.queueConsumerThroughputRps } : {}),
       ...(node.data.blockedTargetIds && node.data.blockedTargetIds.length > 0 ? { blockedTargetIds: node.data.blockedTargetIds } : {}),
       ...(node.data.natAvgPayloadKbPerCall != null ? { natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall } : {}),
+      ...(node.data.lambdaMemoryMb != null ? { lambdaMemoryMb: node.data.lambdaMemoryMb } : {}),
+      ...(node.data.lambdaAvgDurationMs != null ? { lambdaAvgDurationMs: node.data.lambdaAvgDurationMs } : {}),
+      ...(node.data.lambdaArchitecture ? { lambdaArchitecture: node.data.lambdaArchitecture } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({
