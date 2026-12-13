@@ -4,9 +4,6 @@ import { useId, useState, type ReactNode } from "react";
 import { COMPONENT_META } from "../component-meta";
 import { formatMonthlyCostUsd, type ArchitectureCostSummary, type NodeCostLine } from "../node-cost";
 
-/** 시안(H1)의 주색 — globals.css의 다른 색 토큰과는 별도로, 이 탭의 강조색으로만 쓴다. */
-const PRIMARY_COLOR = "#364FC7";
-
 function formatPricingDate(iso?: string): string {
   if (!iso) return "미상";
   const date = new Date(iso);
@@ -34,7 +31,7 @@ function CostBarCell({ line }: { line: NodeCostLine }) {
   }`;
 
   if (kind === "resolved") {
-    return <div title={title} className="h-2 flex-1 rounded-sm" style={{ backgroundColor: PRIMARY_COLOR }} />;
+    return <div title={title} className="h-2 flex-1 rounded-sm bg-[#364FC7] dark:bg-[#8FA3FF]" />;
   }
   if (kind === "needs-preset") {
     return <div title={title} className="h-2 flex-1 rounded-sm border border-dashed border-gray-400 dark:border-gray-500" />;
@@ -42,7 +39,7 @@ function CostBarCell({ line }: { line: NodeCostLine }) {
   return (
     <div
       title={title}
-      className="h-2 flex-1 rounded-sm border border-gray-300 dark:border-gray-600"
+      className="h-2 flex-1 rounded-sm border border-gray-300 dark:border-gray-500 [--hatch-color:#d1d5db] dark:[--hatch-color:#364153]"
       style={{
         backgroundImage: "repeating-linear-gradient(45deg, var(--hatch-color, #d1d5db) 0, var(--hatch-color, #d1d5db) 1.5px, transparent 1.5px, transparent 4px)",
       }}
@@ -152,7 +149,7 @@ function ResolvedRow({
           )}
         </span>
       </div>
-      <p className="text-[11px] text-gray-400 dark:text-gray-500">{line.presetDisplayName ?? COMPONENT_META[line.type].label}</p>
+      <p className="text-[11px] text-gray-400 dark:text-gray-400">{line.presetDisplayName ?? COMPONENT_META[line.type].label}</p>
       {line.isPartial && line.partialNote && <CostBadge>{line.partialNote}</CostBadge>}
       {line.excludedItemsNote && <CostBadge>{line.excludedItemsNote}</CostBadge>}
     </li>
@@ -200,7 +197,7 @@ function PricingDetailDisclosure({ summary }: { summary: ArchitectureCostSummary
 
   return (
     <div>
-      <p className="text-[11px] text-gray-400 dark:text-gray-500">
+      <p className="text-[11px] text-gray-400 dark:text-gray-400">
         가격 기준일 {formatPricingDate(summary.pricingFetchedAt)} · {summary.pricingRegion ?? "리전 미상"} · 온디맨드
       </p>
       <button
@@ -281,9 +278,9 @@ export function CostPanel({
             </span>
           )}
         </div>
-        <p className="mt-1 text-2xl font-semibold" style={{ color: PRIMARY_COLOR }}>
+        <p className="mt-1 text-2xl font-semibold text-[#364FC7] dark:text-gray-100">
           ${formatMonthlyCostUsd(summary.totalMonthlyCostUsd)}
-          {summary.isLowerBound && <span className="ml-1 text-sm font-normal text-gray-500 dark:text-gray-400">이상</span>}
+          {summary.isLowerBound && <span className="ml-1 text-sm font-normal text-gray-500 dark:text-gray-200">이상</span>}
         </p>
         <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">빠진 항목이 채워지면 이 값이 올라가요.</p>
 
@@ -299,7 +296,9 @@ export function CostPanel({
           ))}
         </div>
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-gray-500 dark:text-gray-400">
-          <span>■ 반영 {resolvedLines.length}</span>
+          <span>
+            <span className="dark:text-[#8FA3FF]">■</span> 반영 {resolvedLines.length}
+          </span>
           <span>▫ 프리셋 필요 {needsPresetLines.length}</span>
           <span>▦ 준비 중 {needsInputLines.length + notSupportedLines.length}</span>
         </div>
@@ -308,8 +307,11 @@ export function CostPanel({
 
         {/* 3순위: 작게 — 가장 큰 비용 항목 */}
         {biggestLine && biggestLineSharePercent !== null && (
-          <p className="text-[10px] text-gray-400 dark:text-gray-500">
-            가장 큰 비용 항목: {biggestLine.label} ({biggestLineSharePercent.toFixed(0)}%)
+          <p className="text-[10px] text-gray-400 dark:text-gray-400">
+            가장 큰 비용 항목:{" "}
+            <span className="dark:text-gray-200">
+              {biggestLine.label} ({biggestLineSharePercent.toFixed(0)}%)
+            </span>
           </p>
         )}
       </div>

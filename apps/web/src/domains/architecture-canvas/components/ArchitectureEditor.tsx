@@ -245,7 +245,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
         onClick={() => setActiveTab("validation")}
         className={`flex-1 px-2 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           activeTab === "validation"
-            ? "border-b-2 border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400"
+            ? "border-b-2 border-blue-500 text-black dark:border-blue-400 dark:text-gray-100"
             : "text-gray-400 dark:text-gray-500"
         }`}
       >
@@ -256,7 +256,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
         onClick={() => setActiveTab("cost")}
         className={`flex-1 px-2 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           activeTab === "cost"
-            ? "border-b-2 border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400"
+            ? "border-b-2 border-blue-500 text-black dark:border-blue-400 dark:text-gray-100"
             : "text-gray-400 dark:text-gray-500"
         }`}
       >
@@ -267,7 +267,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
         onClick={() => setActiveTab("simulation")}
         className={`flex-1 px-2 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           activeTab === "simulation"
-            ? "border-b-2 border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400"
+            ? "border-b-2 border-blue-500 text-black dark:border-blue-400 dark:text-gray-100"
             : "text-gray-400 dark:text-gray-500"
         }`}
       >
