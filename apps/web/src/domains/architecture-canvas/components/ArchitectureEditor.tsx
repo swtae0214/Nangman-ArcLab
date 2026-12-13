@@ -238,12 +238,14 @@ export function ArchitectureEditor({ id }: { id: string }) {
     <div className="flex flex-1 items-center text-xs">
       {/* P4: 기본 :focus 테두리는 클릭 후에도 남아서 "까만 사각형이 안 없어진다"는 피드백을 받았다
           — 키보드로 탭 이동할 때(:focus-visible)만 테두리가 보이게 한다. */}
+      {/* 2026-12-13: 탭 3개 모두 선택 안 됐을 땐 회색, 선택되면 파란색으로 통일(이전엔 "예상 비용"만
+          항상 파란색이었는데, 다른 두 탭과 같은 선택/비선택 규칙을 따르도록 바꿨다). */}
       <button
         type="button"
         onClick={() => setActiveTab("validation")}
         className={`flex-1 px-2 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           activeTab === "validation"
-            ? "border-b-2 border-black text-black dark:border-gray-100 dark:text-gray-100"
+            ? "border-b-2 border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400"
             : "text-gray-400 dark:text-gray-500"
         }`}
       >
@@ -254,7 +256,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
         onClick={() => setActiveTab("cost")}
         className={`flex-1 px-2 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           activeTab === "cost"
-            ? "border-b-2 border-black text-black dark:border-gray-100 dark:text-gray-100"
+            ? "border-b-2 border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400"
             : "text-gray-400 dark:text-gray-500"
         }`}
       >
@@ -265,7 +267,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
         onClick={() => setActiveTab("simulation")}
         className={`flex-1 px-2 py-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
           activeTab === "simulation"
-            ? "border-b-2 border-black text-black dark:border-gray-100 dark:text-gray-100"
+            ? "border-b-2 border-blue-500 text-blue-600 dark:border-blue-400 dark:text-blue-400"
             : "text-gray-400 dark:text-gray-500"
         }`}
       >

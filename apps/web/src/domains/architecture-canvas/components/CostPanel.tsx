@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { COMPONENT_META } from "../component-meta";
 import { formatMonthlyCostUsd, type ArchitectureCostSummary, type NodeCostLine } from "../node-cost";
 
@@ -47,6 +47,30 @@ function CostBarCell({ line }: { line: NodeCostLine }) {
         backgroundImage: "repeating-linear-gradient(45deg, var(--hatch-color, #d1d5db) 0, var(--hatch-color, #d1d5db) 1.5px, transparent 1.5px, transparent 4px)",
       }}
     />
+  );
+}
+
+function InfoDotIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width={12} height={12} className="mt-0.5 shrink-0" fill="currentColor" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="8" cy="5.1" r="1.1" />
+      <rect x="7.1" y="7.2" width="1.8" height="5" rx="0.9" />
+    </svg>
+  );
+}
+
+/**
+ * M2 디자인 개선: 하한값/가정을 알리는 핵심 문구(partialNote·excludedItemsNote)는 아무리 길어도
+ * 잘리면 안 된다 — 전에는 타입 라벨과 같은 truncate 줄에 같이 들어 있어서 중간에 잘렸다. 이제는
+ * 독립된 블록으로 떼어내 아이콘 + 줄바꿈 가능한 문구로 보여준다(색만으로 구분하지 않음).
+ */
+function CostBadge({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-1.5 rounded bg-amber-50 px-1.5 py-1 text-[11px] leading-4 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+      <InfoDotIcon />
+      <span className="break-keep [overflow-wrap:anywhere]">{children}</span>
+    </p>
   );
 }
 
@@ -112,31 +136,25 @@ function ResolvedRow({
   onToggleAlbPartialCost: (nodeId: string, next: boolean) => void;
 }) {
   return (
-    <li className="flex items-center justify-between gap-2 rounded border border-gray-200 px-2.5 py-1.5 text-xs dark:border-gray-700">
-      <div className="min-w-0">
-        <p className="truncate font-medium text-gray-800 dark:text-gray-100">{line.label}</p>
-        <p className="truncate text-[11px] text-gray-400 dark:text-gray-500">
-          {line.presetDisplayName ?? COMPONENT_META[line.type].label}
-          {line.isPartial && line.partialNote && (
-            <span className="ml-1.5 rounded bg-amber-50 px-1 py-0.5 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-              {line.partialNote}
-            </span>
+    <li className="flex flex-col gap-1 rounded border border-gray-200 px-2.5 py-1.5 text-xs dark:border-gray-700">
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 break-words font-medium text-gray-800 dark:text-gray-100">{line.label}</p>
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span className="font-medium text-gray-700 dark:text-gray-200">월 ${formatMonthlyCostUsd(line.monthlyCostUsd!)}</span>
+          {line.isPartial && line.type === "LOAD_BALANCER" && (
+            <button
+              type="button"
+              onClick={() => onToggleAlbPartialCost(line.nodeId, false)}
+              className="whitespace-nowrap rounded border border-gray-300 px-1.5 py-0.5 text-[10px] text-gray-500 hover:border-blue-400 hover:text-blue-600 dark:border-gray-600 dark:text-gray-400 dark:hover:border-blue-400 dark:hover:text-blue-400"
+            >
+              끄기
+            </button>
           )}
-        </p>
-        {line.excludedItemsNote && <p className="mt-0.5 text-[10px] text-gray-400 dark:text-gray-500">{line.excludedItemsNote}</p>}
+        </span>
       </div>
-      <span className="flex shrink-0 items-center gap-1.5">
-        <span className="font-medium text-gray-700 dark:text-gray-200">월 ${formatMonthlyCostUsd(line.monthlyCostUsd!)}</span>
-        {line.isPartial && line.type === "LOAD_BALANCER" && (
-          <button
-            type="button"
-            onClick={() => onToggleAlbPartialCost(line.nodeId, false)}
-            className="whitespace-nowrap rounded border border-gray-300 px-1.5 py-0.5 text-[10px] text-gray-500 hover:border-blue-400 hover:text-blue-600 dark:border-gray-600 dark:text-gray-400 dark:hover:border-blue-400 dark:hover:text-blue-400"
-          >
-            끄기
-          </button>
-        )}
-      </span>
+      <p className="text-[11px] text-gray-400 dark:text-gray-500">{line.presetDisplayName ?? COMPONENT_META[line.type].label}</p>
+      {line.isPartial && line.partialNote && <CostBadge>{line.partialNote}</CostBadge>}
+      {line.excludedItemsNote && <CostBadge>{line.excludedItemsNote}</CostBadge>}
     </li>
   );
 }
@@ -168,6 +186,50 @@ function UnresolvedRow({
         </button>
       )}
     </li>
+  );
+}
+
+/**
+ * M2 디자인 개선: 가격 출처·무료 제공량 설명은 내용이 길어서 상단에 항상 펼쳐 두면 정보 밀도가
+ * 너무 높아진다 — 그렇다고 숨기면(툴팁 등) 가정을 알리는 핵심 문구가 안 보일 위험이 있으니,
+ * 기본은 접어두되 펼치면 원문 그대로 보여주는 토글로 둔다(지우는 게 아니라 접는 것뿐).
+ */
+function PricingDetailDisclosure({ summary }: { summary: ArchitectureCostSummary }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const detailId = useId();
+
+  return (
+    <div>
+      <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        가격 기준일 {formatPricingDate(summary.pricingFetchedAt)} · {summary.pricingRegion ?? "리전 미상"} · 온디맨드
+      </p>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={detailId}
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="mt-0.5 flex w-full items-center justify-between text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+      >
+        <span>{isOpen ? "가정·출처 접기" : "가정·출처 자세히 보기"}</span>
+        <span aria-hidden="true">{isOpen ? "▲" : "▾"}</span>
+      </button>
+      {isOpen && (
+        <div id={detailId} className="mt-1.5 flex flex-col gap-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+          <p>
+            <span className="font-medium text-gray-500 dark:text-gray-400">가격 출처</span>
+            <br />
+            ALB·Fargate·NAT Gateway·Lambda는 us-east-1 기준으로 별도 확인한 가격이고(NAT Gateway는
+            2026-12-08, Lambda는 2026-12-10 확인), CDN(CloudFront)은 AWS 리전이 아니라 &ldquo;대한민국
+            포함&rdquo; 가격 그룹 기준이에요.
+          </p>
+          <p>
+            <span className="font-medium text-gray-500 dark:text-gray-400">무료 제공량</span>
+            <br />
+            CDN·Lambda 비용에는 각 서비스의 상시 무료 제공량이 반영돼 있어요(행 아래 참고).
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -208,7 +270,9 @@ export function CostPanel({
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3 dark:bg-gray-900">
-      <div className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+      {/* 채움색은 디자인에서 받은 정확한 값(#f5f7ff)을 그대로 쓴다 — 가장 가까운 Tailwind 팔레트 값이 아니다. */}
+      <div className="rounded-lg border border-blue-200 bg-[#f5f7ff] p-3 dark:border-blue-800 dark:bg-blue-950/60">
+        {/* 1순위: 항상 크게 — 총액 + 하한값 배지 + 한 줄 안내 */}
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-500 dark:text-gray-400">월 예상 비용</span>
           {summary.isLowerBound && (
@@ -221,15 +285,14 @@ export function CostPanel({
           ${formatMonthlyCostUsd(summary.totalMonthlyCostUsd)}
           {summary.isLowerBound && <span className="ml-1 text-sm font-normal text-gray-500 dark:text-gray-400">이상</span>}
         </p>
-        <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+        <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">빠진 항목이 채워지면 이 값이 올라가요.</p>
+
+        <div className="my-2.5 border-t border-blue-200 dark:border-blue-800" />
+
+        {/* 2순위: 계산 대상 + 막대 + 범례 */}
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">
           계산 대상 {summary.eligibleCount}개 중 {summary.resolvedCount}개 반영
         </p>
-        {biggestLine && biggestLineSharePercent !== null && (
-          <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-            가장 큰 비용 항목: {biggestLine.label} ({biggestLineSharePercent.toFixed(0)}%)
-          </p>
-        )}
-
         <div className="mt-2 flex gap-0.5">
           {eligibleLines.map((line) => (
             <CostBarCell key={line.nodeId} line={line} />
@@ -241,13 +304,19 @@ export function CostPanel({
           <span>▦ 준비 중 {needsInputLines.length + notSupportedLines.length}</span>
         </div>
 
-        <p className="mt-2 text-[11px] text-gray-400 dark:text-gray-500">
-          가격 기준일 {formatPricingDate(summary.pricingFetchedAt)} · {summary.pricingRegion ?? "리전 미상"} · 온디맨드. 빠진
-          항목이 채워지면 이 값이 올라가요. ALB·Fargate·NAT Gateway·Lambda는 us-east-1 기준으로 별도
-          확인한 가격이고(NAT Gateway는 2026-12-08, Lambda는 2026-12-10 확인), CDN(CloudFront)은 AWS
-          리전이 아니라 &ldquo;대한민국 포함&rdquo; 가격 그룹 기준이에요. CDN·Lambda 비용에는 각 서비스의
-          상시 무료 제공량이 반영돼 있어요(행 아래 안내 참고).
-        </p>
+        <div className="my-2.5 border-t border-blue-200 dark:border-blue-800" />
+
+        {/* 3순위: 작게 — 가장 큰 비용 항목 */}
+        {biggestLine && biggestLineSharePercent !== null && (
+          <p className="text-[10px] text-gray-400 dark:text-gray-500">
+            가장 큰 비용 항목: {biggestLine.label} ({biggestLineSharePercent.toFixed(0)}%)
+          </p>
+        )}
+      </div>
+
+      {/* 가격 기준일·가정/출처는 총액 요약과 섞이지 않도록 독립된 카드로 분리한다(2026-12-13). */}
+      <div className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+        <PricingDetailDisclosure summary={summary} />
       </div>
 
       {resolvedLines.length > 0 && (
