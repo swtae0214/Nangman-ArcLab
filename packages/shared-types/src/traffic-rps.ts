@@ -35,6 +35,27 @@ export function getDefaultCallsPerRequest(sourceType: GraphNode["type"], targetT
 }
 
 /**
+ * 4단계: "CDN 없이 ALB/EC2 등이 사용자에게 직접 응답하는 경로"를 가르는 기준 — USER(입구) 노드에서
+ * 바로 이어지는(1홉) 노드 중 CDN이 아닌 것들이다. CDN이면 뷰어에게 내려주는 전송 요금이 CloudFront
+ * 자체 요금에 이미 포함되고, CDN 뒤(2홉 이상)의 노드는 응답이 CDN(또는 ALB 등 그 사이의 노드)으로
+ * 가지 사용자에게 직접 가지 않으므로 포함하지 않는다. apps/web(node-cost.ts)과 apps/api
+ * (cost.util.ts)가 같은 그래프 형태(id/type/source/target만 있으면 됨)로 함께 쓴다.
+ */
+export function computeDirectToUserNodeIds(
+  nodes: readonly { id: string; type?: string }[],
+  edges: readonly { source: string; target: string }[],
+): Set<string> {
+  const typeById = new Map(nodes.map((node) => [node.id, node.type]));
+  const userIds = new Set(nodes.filter((node) => node.type === "USER").map((node) => node.id));
+  const directToUserNodeIds = new Set<string>();
+  for (const edge of edges) {
+    if (!userIds.has(edge.source)) continue;
+    if (typeById.get(edge.target) !== "CDN") directToUserNodeIds.add(edge.target);
+  }
+  return directToUserNodeIds;
+}
+
+/**
  * F6(A2): CDN 캐시 적중률 입력이 비어 있을 때 쓰는 기본값. 입력이 없으면 적중률 0%(= 전부
  * origin으로 전달)로 계산되던 것보다, 어떤 CDN이든 일정 비율은 캐시에 맞힌다고 보는 쪽이
  * 더 현실적인 기본 가정이라 80%로 둔다.

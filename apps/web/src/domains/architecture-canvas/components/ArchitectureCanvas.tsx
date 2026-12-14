@@ -230,8 +230,8 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
   // 상관없이 항상 최신 합계를 보여줘야 해서다(토글은 캔버스 위 라벨 표시 여부만 결정한다).
   const presetsQuery = useComponentPresets();
   const costSummary = useMemo(
-    () => summarizeArchitectureCost(nodes, presetsQuery.data ?? [], computedRpsByNodeId),
-    [nodes, presetsQuery.data, computedRpsByNodeId],
+    () => summarizeArchitectureCost(nodes, presetsQuery.data ?? [], computedRpsByNodeId, edges),
+    [nodes, presetsQuery.data, computedRpsByNodeId, edges],
   );
   // F5: 캔버스 노드 라벨("$30"/점선 "미반영")이 비용 탭과 같은 계산 결과를 쓰도록, 한 번 계산한
   // costSummary.lines를 노드 id로 바로 찾아볼 수 있게 맵으로만 바꿔서 내려준다.

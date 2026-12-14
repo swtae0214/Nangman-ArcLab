@@ -1,7 +1,7 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-14 갱신 — Lambda 구현, 프리티어/한 달 길이 결정 반영)
-대상: 현재 main에 반영된 비용 계산 로직 전체(커밋 `7526578` 기준)
+작성일: 2026-12-10 (2026-12-15 갱신 — 인터넷 아웃바운드 데이터 전송 요금 구현 반영)
+대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
 
@@ -83,6 +83,20 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 - 가격은 us-east-1 기준, 2026-12-10 AWS Price List Bulk API로 확인.
 - 백로그(2.6절 범위 밖): Provisioned Concurrency, 512MB 초과 임시 스토리지, SnapStart, Lambda@Edge, 데이터 전송, API Gateway 등 앞단 서비스 비용.
 
+### 2.7 인터넷 데이터 전송(아웃바운드, Data Transfer Out) — 사용량 기반(4단계, 가장 최근 추가)
+```
+월 전송량(GB) = RPS × 평균응답크기(KB) × (730시간 기준 초) ÷ 1,000,000
+과금 대상(GB) = max(0, 월 전송량 - 100)
+월 비용 = 구간별 단가 테이블 적용(처음 10TB $0.09 → 다음 40TB $0.085 → 다음 100TB $0.07 → 150TB 초과 $0.05)
+```
+- **"CDN 없이 사용자에게 직접 응답하는 경로"에만 적용** — USER(입구) 노드에서 바로 이어지는(1홉) 노드 중 CDN이 아닌 것만 대상이다. CDN이 1홉이면 CloudFront 자체 전송 요금에 이미 포함되므로 이 요금을 또 더하지 않고, CDN 뒤(2홉 이상)의 노드도 응답이 사용자에게 직접 가지 않으므로 대상이 아니다.
+- 대상 타입: `LOAD_BALANCER`(ALB), `WEB_SERVER`(EC2), `FARGATE`, `LAMBDA` — 지금 기본 비용 계산이 있는 컴퓨트 타입 중 USER와 바로 연결될 수 있는 것만 넣었다. `API_GATEWAY`/`ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`는 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번엔 제외했다(6절 백로그).
+- 프리티어(월 100GB)는 CDN(1TB)·Lambda(100만 요청/40만 GB-초)와 달리 **EC2/RDS/S3 등 계정 전체의 인터넷 아웃바운드를 합산해서 공유하는 전역 풀**이다 — 그래서 같은 방식(`isPartial: true` + 행 바로 아래 안내문)으로 하한값 처리하되, 문구는 "프리티어(월 100GB, 계정 전체 공유) 반영됨"으로 CDN/Lambda와 구분해서 보여준다.
+- 평균 응답 크기는 CDN/ALB가 쓰는 것과 같은 USER 입구 노드의 전역 가정(기본값 2.6KB)을 그대로 쓴다.
+- 이미 기본 비용이 계산된 라인에만 추가 구성요소로 붙인다 — 기본 비용조차 못 구한 라인(`needs-input` 등)에는 붙이지 않는다.
+- 비용 탭(apps/web/node-cost.ts)과 시뮬레이션/What-if 추정(apps/api/cost.util.ts) 양쪽에 같은 판정 기준(`computeDirectToUserNodeIds`)과 같은 공식(`computeInternetEgressCost`)으로 반영했다.
+- 가격은 us-east-1 기준, 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer` 서비스, SKU `HQEH3ZWJVT46JHRG`, usagetype `DataTransfer-Out-Bytes`)로 확인. 프리티어 100GB는 같은 API가 아니라 AWS EC2 가격 페이지("Data Transfer" 항목)에 별도로 안내돼 있다.
+
 ---
 
 ## 3. 계산에 아예 들어가지 않는 것 (3가지 성격이 다름)
@@ -130,7 +144,7 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 
 ## 6. 백로그 (의도적으로 미착수, 합의된 항목)
 
-1. CDN 없이 ALB/EC2가 사용자에게 직접 응답하는 경로의 인터넷 아웃바운드 데이터 전송 요금 — 누진 구간/프리티어 정책을 같이 정할 사용량 기반 단계에서 처리.
-2. 서브넷/그룹 박스에서 끌어온 엣지의 RPS 전파 — 그룹 노드는 특별 처리가 없어 RPS 0으로 전파되는 구조적 한계(안내문 추가는 나중).
-3. Provisioned Concurrency 등 Lambda 고급 기능(2.6절), AZ 간 전송 요금, Fargate 퍼블릭 IPv4/임시 스토리지 초과분.
-4. 컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재(MULTIAZ-001/002는 "그룹에 포함됐는지"만 확인).
+1. 서브넷/그룹 박스에서 끌어온 엣지의 RPS 전파 — 그룹 노드는 특별 처리가 없어 RPS 0으로 전파되는 구조적 한계(안내문 추가는 나중).
+2. Provisioned Concurrency 등 Lambda 고급 기능(2.6절), AZ 간 전송 요금, Fargate 퍼블릭 IPv4/임시 스토리지 초과분.
+3. 컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재(MULTIAZ-001/002는 "그룹에 포함됐는지"만 확인).
+4. `API_GATEWAY`/`ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. 이 타입들의 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.

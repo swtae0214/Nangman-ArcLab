@@ -151,6 +151,65 @@ export function computeCdnCost(input: CdnCostInput): CdnCostResult {
   };
 }
 
+// ── 인터넷 데이터 전송(아웃바운드, Data Transfer Out to Internet) ─────────────────
+
+/**
+ * 4단계: CDN 없이 ALB/EC2 등이 사용자에게 직접 응답하는 경로의 인터넷 아웃바운드 전송 요금.
+ * AWS Price List Bulk API에서 직접 확인(2026-12-15, servicecode "AWSDataTransfer", 리전
+ * us-east-1, SKU "HQEH3ZWJVT46JHRG", usagetype "DataTransfer-Out-Bytes", transferType
+ * "AWS Outbound", 발행일 2026-12-10, effectiveDate 2026-12-01). 출처:
+ * https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json
+ *
+ * 프리티어(월 100GB)는 이 SKU의 누진 구간표에는 없고, AWS EC2 가격 페이지(https://aws.amazon.com/ec2/pricing/on-demand/)의
+ * "Data Transfer" 항목에 "매달 100GB까지 인터넷 아웃바운드 전송 무료"라고 별도로 안내돼 있다 —
+ * EC2/RDS/S3 등 계정 전체의 인터넷 아웃바운드를 합산해서 공유하는 전역 풀이라, CDN의 전송 무료
+ * 제공량(서비스 전용 1TB)과는 완전히 다른 풀이다. 그래서 CDN 프리티어와 같은 isPartial 하한값
+ * 처리를 한다(계정이 이 풀을 이미 다른 용도로 썼을 수 있다는 불확실성이 남는다).
+ */
+export const INTERNET_EGRESS_FREE_GB_PER_MONTH = 100;
+const INTERNET_EGRESS_TRANSFER_TIERS: { upToGb: number; usdPerGb: number }[] = [
+  { upToGb: 10_240, usdPerGb: 0.09 },
+  { upToGb: 51_200, usdPerGb: 0.085 },
+  { upToGb: 153_600, usdPerGb: 0.07 },
+  { upToGb: Infinity, usdPerGb: 0.05 },
+];
+
+function computeTieredInternetEgressCostUsd(billableGb: number): number {
+  let remaining = billableGb;
+  let previousThreshold = 0;
+  let cost = 0;
+  for (const tier of INTERNET_EGRESS_TRANSFER_TIERS) {
+    const tierSizeGb = tier.upToGb - previousThreshold;
+    const gbInTier = Math.min(remaining, tierSizeGb);
+    cost += gbInTier * tier.usdPerGb;
+    remaining -= gbInTier;
+    previousThreshold = tier.upToGb;
+    if (remaining <= 0) break;
+  }
+  return cost;
+}
+
+export interface InternetEgressCostInput {
+  /** 이 노드가 사용자에게 직접 응답하며 내보내는 RPS. */
+  rps: number;
+  /** 평균 응답 크기(KB) — CDN/ALB와 같은 USER 입구 노드의 전역 가정을 그대로 쓴다. */
+  avgResponseSizeKb: number;
+}
+
+export interface InternetEgressCostResult {
+  monthlyTransferGb: number;
+  /** 월 100GB 무료 제공량을 뺀, 실제로 과금되는 GB. */
+  billableGb: number;
+  monthlyCostUsd: number;
+}
+
+export function computeInternetEgressCost(input: InternetEgressCostInput): InternetEgressCostResult {
+  const monthlyTransferGb = (input.rps * input.avgResponseSizeKb * SECONDS_PER_MONTH) / KB_PER_GB;
+  const billableGb = Math.max(0, monthlyTransferGb - INTERNET_EGRESS_FREE_GB_PER_MONTH);
+  const monthlyCostUsd = computeTieredInternetEgressCostUsd(billableGb);
+  return { monthlyTransferGb, billableGb, monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100 };
+}
+
 // ── Fargate (AWS Fargate — ECS/EKS 서버리스 컴퓨트) ────────────────────────────
 
 /**

@@ -4,6 +4,7 @@
  * 코드가 전부 그대로 동작하도록 여기서는 다시 내보내기만 한다.
  */
 export {
+  computeDirectToUserNodeIds,
   computeNodeRps,
   detectTrafficCycles,
   DEFAULT_CDN_CACHE_HIT_RATIO_PERCENT,

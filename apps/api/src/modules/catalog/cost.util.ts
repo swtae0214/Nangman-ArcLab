@@ -1,9 +1,11 @@
-import type { ArchitectureGraph, ComponentPresetCatalogItem } from '@nangman/shared-types';
+import type { ArchitectureGraph, ComponentPresetCatalogItem, ComponentType } from '@nangman/shared-types';
 import {
   COST_RELEVANT_TYPES as COST_RELEVANT_TYPES_LIST,
   computeAlbCost,
   computeCdnCost,
+  computeDirectToUserNodeIds,
   computeFargateCost,
+  computeInternetEgressCost,
   computeLambdaCost,
   computeNatGatewayCost,
   computeNodeRps,
@@ -16,6 +18,12 @@ import {
   normalizeInstanceCount,
   PRESET_SELECTABLE_TYPES as PRESET_SELECTABLE_TYPES_LIST,
 } from '@nangman/shared-types';
+
+/**
+ * 4단계: apps/web(node-cost.ts)과 같은 대상 타입 — CDN 없이 사용자에게 직접 응답하는 경로에만
+ * 인터넷 아웃바운드 전송 요금을 더한다. 자세한 이유는 node-cost.ts의 같은 이름 상수 주석 참고.
+ */
+const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>(['LOAD_BALANCER', 'WEB_SERVER', 'FARGATE', 'LAMBDA']);
 
 /**
  * 2단계: 과금 대상 목록을 packages/shared-types/component-tiers.ts에서 가져온다 — 전에는 이 목록을
@@ -39,6 +47,14 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
   const { rpsByNodeId } = computeNodeRps(graph);
   const userNode = graph.nodes.find((node) => node.type === 'USER');
   const avgResponseSizeKb = userNode?.data.entryAvgResponseSizeKb ?? DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB;
+  // 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)에만
+  // 인터넷 아웃바운드 전송 요금을 더한다 — apps/web의 node-cost.ts와 같은 판정 기준을 쓴다.
+  const directToUserNodeIds = computeDirectToUserNodeIds(graph.nodes, graph.edges);
+  const addInternetEgressIfDirect = (node: ArchitectureGraph['nodes'][number]): number => {
+    if (!INTERNET_EGRESS_ELIGIBLE_TYPES.has(node.type) || !directToUserNodeIds.has(node.id)) return 0;
+    const rps = rpsByNodeId.get(node.id) ?? 0;
+    return computeInternetEgressCost({ rps, avgResponseSizeKb }).monthlyCostUsd;
+  };
 
   let total = 0;
   for (const node of graph.nodes) {
@@ -47,7 +63,10 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
     if (PRESET_SELECTABLE_TYPES.has(node.type)) {
       const presetMonthlyCostUsd = node.data.presetCode ? presetsByCode.get(node.data.presetCode)?.monthlyCostUsd : undefined;
       // F4: 인스턴스 수를 지정했으면(기본값 1) 프리셋 단가에 그만큼 곱한다.
-      if (presetMonthlyCostUsd !== undefined) total += presetMonthlyCostUsd * normalizeInstanceCount(node.data.instanceCount);
+      if (presetMonthlyCostUsd !== undefined) {
+        total += presetMonthlyCostUsd * normalizeInstanceCount(node.data.instanceCount);
+        total += addInternetEgressIfDirect(node);
+      }
       continue;
     }
 
@@ -68,6 +87,7 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       const avgDurationMs = node.data.lambdaAvgDurationMs ?? DEFAULT_LAMBDA_AVG_DURATION_MS;
       const architecture = node.data.lambdaArchitecture ?? DEFAULT_LAMBDA_ARCHITECTURE;
       total += computeLambdaCost({ rps, memoryMb, avgDurationMs, architecture }).monthlyCostUsd;
+      total += addInternetEgressIfDirect(node);
       continue;
     }
 
@@ -86,7 +106,10 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
         requestsPerConnection: node.data.albRequestsPerConnection ?? DEFAULT_ALB_REQUESTS_PER_CONNECTION,
         acceptPartialCost: node.data.albAcceptPartialCost,
       });
-      if (albResult) total += albResult.monthlyCostUsd;
+      if (albResult) {
+        total += albResult.monthlyCostUsd;
+        total += addInternetEgressIfDirect(node);
+      }
     }
   }
 
@@ -94,6 +117,7 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
   for (const node of graph.nodes) {
     if (node.type !== 'FARGATE') continue;
     if (node.data.fargateVcpu === undefined || node.data.fargateMemoryGb === undefined) continue;
+    total += addInternetEgressIfDirect(node);
     total += computeFargateCost({
       vcpu: node.data.fargateVcpu,
       memoryGb: node.data.fargateMemoryGb,

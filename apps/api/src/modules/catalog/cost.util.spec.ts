@@ -145,4 +145,46 @@ describe('estimateMonthlyCostUsd', () => {
       expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
     });
   });
+
+  /**
+   * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
+   * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.
+   */
+  describe('4단계: 인터넷 데이터 전송(아웃바운드)', () => {
+    it('USER와 바로 연결된 ALB(CDN 없음)는 ALB 비용만 있을 때보다 합계가 더 크다', () => {
+      const withoutUser: ArchitectureGraph = {
+        nodes: [node('lb', 'LOAD_BALANCER', { trafficOverrideRps: 100 })],
+        edges: [],
+      };
+      const withUser: ArchitectureGraph = {
+        nodes: [node('user', 'USER', { entryAvgRps: 100 }), node('lb', 'LOAD_BALANCER')],
+        edges: [{ id: 'e1', source: 'user', target: 'lb' }],
+      };
+
+      const withoutUserTotal = estimateMonthlyCostUsd(withoutUser, []);
+      const withUserTotal = estimateMonthlyCostUsd(withUser, []);
+      expect(withUserTotal).toBeGreaterThan(withoutUserTotal);
+    });
+
+    it('CDN 뒤(2홉 이상)의 ALB는 인터넷 아웃바운드 전송 요금이 붙지 않는다', () => {
+      const directGraph: ArchitectureGraph = {
+        nodes: [node('user', 'USER', { entryAvgRps: 100 }), node('lb', 'LOAD_BALANCER')],
+        edges: [{ id: 'e1', source: 'user', target: 'lb' }],
+      };
+      const behindCdnGraph: ArchitectureGraph = {
+        nodes: [node('user', 'USER', { entryAvgRps: 100 }), node('cdn', 'CDN'), node('lb', 'LOAD_BALANCER')],
+        edges: [
+          { id: 'e1', source: 'user', target: 'cdn' },
+          { id: 'e2', source: 'cdn', target: 'lb' },
+        ],
+      };
+
+      // CDN 유무와 무관하게 ALB 자체 비용은 똑같이 붙지만, 인터넷 아웃바운드 전송 요금은
+      // CDN이 없는 쪽에만 추가로 붙어서 더 커야 한다.
+      const cdnTotal = estimateMonthlyCostUsd({ nodes: [node('user', 'USER', { entryAvgRps: 100 }), node('cdn', 'CDN')], edges: [{ id: 'e1', source: 'user', target: 'cdn' }] }, []);
+      const behindCdnLbOnlyTotal = estimateMonthlyCostUsd(behindCdnGraph, []) - cdnTotal;
+      const directLbOnlyTotal = estimateMonthlyCostUsd(directGraph, []);
+      expect(directLbOnlyTotal).toBeGreaterThan(behindCdnLbOnlyTotal);
+    });
+  });
 });

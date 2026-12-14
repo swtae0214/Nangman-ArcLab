@@ -304,3 +304,37 @@ describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
     expect(summary.totalMonthlyCostUsd).toBe(0);
   });
 });
+
+/** 4단계: CDN 없이 사용자에게 직접 응답하는 경로의 인터넷 아웃바운드 전송 요금. */
+describe("summarizeArchitectureCost — 4단계: 인터넷 데이터 전송(아웃바운드)", () => {
+  function edge(id: string, source: string, target: string) {
+    return { id, source, target };
+  }
+
+  it("USER와 바로 연결된 ALB(CDN 없음)는 인터넷 아웃바운드 전송 요금이 추가 구성요소로 붙는다", () => {
+    const nodes = [node("user1", "USER", { label: "User", entryAvgRps: 100 }), node("alb1", "LOAD_BALANCER")];
+    const edges = [edge("e1", "user1", "alb1")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["alb1", 100]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "alb1")!;
+
+    expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("프리티어");
+  });
+
+  it("CDN 뒤(2홉 이상)의 ALB는 인터넷 아웃바운드 전송 요금이 붙지 않는다 — CloudFront 자체 요금에 이미 포함되기 때문", () => {
+    const nodes = [node("user1", "USER"), node("cdn1", "CDN"), node("alb1", "LOAD_BALANCER")];
+    const edges = [edge("e1", "user1", "cdn1"), edge("e2", "cdn1", "alb1")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["cdn1", 100], ["alb1", 80]]), edges);
+    const albLine = summary.lines.find((l) => l.nodeId === "alb1")!;
+
+    expect(albLine.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBeFalsy();
+  });
+
+  it("edges를 안 넘기면(기존 호출부와의 호환) 인터넷 아웃바운드 전송 요금이 붙지 않는다", () => {
+    const summary = summarizeArchitectureCost([node("alb1", "LOAD_BALANCER")], PRESETS, new Map([["alb1", 100]]));
+    const line = summary.lines[0]!;
+
+    expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBeFalsy();
+  });
+});

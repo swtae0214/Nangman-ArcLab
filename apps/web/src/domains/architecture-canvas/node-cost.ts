@@ -1,10 +1,12 @@
 import { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES } from "@nangman/shared-types";
 import type { ComponentPresetCatalogItem, ComponentType } from "@nangman/shared-types";
-import type { FlowNode } from "./types";
+import type { FlowEdge, FlowNode } from "./types";
+import { computeDirectToUserNodeIds } from "./traffic-rps";
 import {
   computeAlbCost,
   computeCdnCost,
   computeFargateCost,
+  computeInternetEgressCost,
   computeLambdaCost,
   computeNatGatewayCost,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
@@ -55,6 +57,16 @@ const LAMBDA_FREE_TIER_PARTIAL_NOTE =
   "프리티어(월 100만 요청 + 40만 GB-초) 반영됨 — 계정별로 이미 다른 용도로 쓴 프리티어가 있으면 실제 청구액은 더 클 수 있어요";
 /** NAT와 같은 문구 — 고정 요금이 없는 타입(CDN/Lambda)에서 트래픽이 0이면 "계산 안 됨"이 아니라 "정말 0"임을 분명히 한다. */
 const NO_TRAFFIC_PARTIAL_NOTE = "트래픽 연결 없음: 처리량 0";
+
+/**
+ * 4단계: CDN 없이 사용자에게 직접 응답하는 경로에 인터넷 아웃바운드 전송 요금을 추가 구성요소로
+ * 얹는 대상 타입 — 지금 비용 계산이 있는 타입 중 USER와 바로 연결될 수 있는 것만 넣는다.
+ * API_GATEWAY/ECS/APP_RUNNER/ELASTIC_BEANSTALK는 기본 비용 계산 자체가 아직 없어서(not-supported)
+ * 제외했다 — 그 타입들의 비용 계산이 먼저 생겨야 이 요금도 얹을 수 있다(백로그).
+ */
+const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = ["LOAD_BALANCER", "WEB_SERVER", "FARGATE", "LAMBDA"];
+const INTERNET_EGRESS_PARTIAL_NOTE =
+  "프리티어(월 100GB, 계정 전체 공유) 반영됨 — 다른 서비스가 이미 이 프리티어를 썼으면 실제 청구액은 더 클 수 있어요";
 
 /**
  * 0단계(비용 커버리지 표시): AWS가 이 리소스 자체에는 원래 요금을 부과하지 않는 타입 — "아직 가격을
@@ -129,6 +141,13 @@ export interface NodeCostLine {
   costFree?: boolean;
   /** costFree일 때 그 이유를 한 줄로 — 행에 그대로 표시한다. */
   costFreeNote?: string;
+  /**
+   * 4단계: ALB가 "LCU 미반영, 고정 요금만 반영"(연결당 평균 요청 수 없이 acceptPartialCost로 계속
+   * 계산) 상태일 때만 true — CostPanel의 "끄기" 버튼이 isPartial 전체가 아니라 이 경우에만 떠야
+   * 한다. isPartial이 인터넷 아웃바운드 전송 프리티어 때문에도 켜질 수 있게 되면서(withInternetEgressComponent),
+   * "ALB면서 isPartial"만으로는 버튼이 떠야 할 때를 더 이상 구분할 수 없어서 따로 뒀다.
+   */
+  albIsPartialCostFallback?: boolean;
 }
 
 export interface ArchitectureCostSummary {
@@ -176,6 +195,7 @@ interface CostOutcome {
   excludedItemsNote?: string;
   unresolvedReason?: CostUnresolvedReason;
   unresolvedNote?: string;
+  albIsPartialCostFallback?: boolean;
 }
 
 /** 1단계: 비용 커널의 기본 형태 — 구성요소 배열의 subtotalUsd 합이 항상 monthlyCostUsd다. */
@@ -216,7 +236,7 @@ function computeUsageBasedOutcome(node: FlowNode, nodes: FlowNode[], rpsByNodeId
       return { unresolvedReason: "needs-input", unresolvedNote: "연결당 평균 요청 수를 입력하면 계산돼요" };
     }
     return result.isPartial
-      ? { monthlyCostUsd: result.monthlyCostUsd, isPartial: true, partialNote: "LCU 요금 미반영(고정 요금만)" }
+      ? { monthlyCostUsd: result.monthlyCostUsd, isPartial: true, partialNote: "LCU 요금 미반영(고정 요금만)", albIsPartialCostFallback: true }
       : { monthlyCostUsd: result.monthlyCostUsd };
   }
 
@@ -319,19 +339,62 @@ function costFreeNoteFor(type: ComponentType): string {
   return "AWS가 이 리소스 자체에는 별도 요금을 부과하지 않아요";
 }
 
+/**
+ * 4단계: 기본 비용이 이미 계산된 라인에만 인터넷 아웃바운드 전송 요금을 추가 구성요소로 얹는다 —
+ * 기본 비용조차 못 구한 라인(needs-input 등)에 추가요금만 따로 보여주면 더 헷갈린다. CDN의
+ * 프리티어 처리와 같은 방식으로, 이미 있던 partialNote가 있으면 이어붙인다.
+ */
+function withInternetEgressComponent(
+  outcome: CostOutcome,
+  node: FlowNode,
+  nodes: FlowNode[],
+  directToUserNodeIds: ReadonlySet<string>,
+  rpsByNodeId?: ReadonlyMap<string, number>,
+): { outcome: CostOutcome; applied: boolean } {
+  if (!node.type || !INTERNET_EGRESS_ELIGIBLE_TYPES.includes(node.type)) return { outcome, applied: false };
+  if (!directToUserNodeIds.has(node.id)) return { outcome, applied: false };
+  if (outcome.monthlyCostUsd === undefined) return { outcome, applied: false };
+
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const avgResponseSizeKb = nodes.find((candidate) => candidate.type === "USER")?.data.entryAvgResponseSizeKb ?? DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB;
+  const egress = computeInternetEgressCost({ rps, avgResponseSizeKb });
+
+  const egressComponent: CostComponent = {
+    label: "인터넷 데이터 전송(아웃바운드)",
+    quantity: egress.billableGb,
+    unitCostUsd: egress.billableGb > 0 ? egress.monthlyCostUsd / egress.billableGb : 0,
+    subtotalUsd: egress.monthlyCostUsd,
+  };
+
+  return {
+    applied: true,
+    outcome: {
+      ...outcome,
+      monthlyCostUsd: outcome.monthlyCostUsd + egress.monthlyCostUsd,
+      components: [...(outcome.components ?? []), egressComponent],
+      isPartial: true,
+      partialNote: outcome.partialNote ? `${outcome.partialNote} · ${INTERNET_EGRESS_PARTIAL_NOTE}` : INTERNET_EGRESS_PARTIAL_NOTE,
+    },
+  };
+}
+
 /** 캔버스 전체의 비용 탭/헤더 배지가 공통으로 쓰는 집계 — costFree를 뺀 전체 노드를 대상으로 합계와 라인별 상세를 만든다. */
 export function summarizeArchitectureCost(
   nodes: FlowNode[],
   presets: ComponentPresetCatalogItem[],
   rpsByNodeId?: ReadonlyMap<string, number>,
+  edges?: FlowEdge[],
 ): ArchitectureCostSummary {
   const presetsByCode = toPresetMap(presets);
+  // 4단계: edges가 없으면(기존 호출부/테스트와의 호환) 직접 응답 판정 대상이 없는 것으로 본다.
+  const directToUserNodeIds = edges ? computeDirectToUserNodeIds(nodes, edges) : new Set<string>();
   const lines: NodeCostLine[] = [];
   let totalMonthlyCostUsd = 0;
   let resolvedCount = 0;
   let eligibleCount = 0;
   let isLowerBound = false;
   let hasResolvedCdn = false;
+  let hasResolvedInternetEgress = false;
   let hasResolvedAlbWithDefaultConn = false;
   let hasResolvedNatWithDefaultPayload = false;
   let hasResolvedLambdaWithDefaults = false;
@@ -398,6 +461,10 @@ export function summarizeArchitectureCost(
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
 
+    const egressResult = withInternetEgressComponent(outcome, node, nodes, directToUserNodeIds, rpsByNodeId);
+    outcome = egressResult.outcome;
+    if (egressResult.applied) hasResolvedInternetEgress = true;
+
     lines.push({
       nodeId: node.id,
       label: node.data.label,
@@ -432,13 +499,14 @@ export function summarizeArchitectureCost(
 
   // 2단계 후속: 지금 계산에 실제로 쓰인 가정만 담는다 — CDN/ALB가 없거나 미반영이면 해당 항목은 안 뜬다.
   const costAssumptions: { label: string; note: string }[] = [];
-  if (hasResolvedCdn) {
+  if (hasResolvedCdn || hasResolvedInternetEgress) {
     // 성우 결정(2026-12-11): 프리티어 반영 사실은 costAssumptions(요약란)가 아니라 해당 줄의
     // isPartial/partialNote로 옮겼다(computeUsageBasedOutcome의 CDN 분기) — 요약란은 지나치기 쉬워서,
     // 그 리소스 비용 줄 바로 아래 + 전체 합계의 "하한값" 배지가 같이 뜨는 쪽이 더 잘 보인다.
+    // 4단계: 같은 전역 응답 크기 가정을 인터넷 아웃바운드 전송 요금도 쓰기 때문에 조건에 포함한다.
     if (userNode?.data.entryAvgResponseSizeKb === undefined) {
       costAssumptions.push({
-        label: "CDN 응답 크기",
+        label: "평균 응답 크기",
         note: `평균 응답 크기 ${DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB}KB는 기본값(입구 노드에서 직접 지정 안 함)`,
       });
     }

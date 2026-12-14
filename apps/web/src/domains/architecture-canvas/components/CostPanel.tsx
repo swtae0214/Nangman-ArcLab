@@ -138,7 +138,7 @@ function ResolvedRow({
         <p className="min-w-0 break-words font-medium text-gray-800 dark:text-gray-100">{line.label}</p>
         <span className="flex shrink-0 items-center gap-1.5">
           <span className="font-medium text-gray-700 dark:text-gray-200">월 ${formatMonthlyCostUsd(line.monthlyCostUsd!)}</span>
-          {line.isPartial && line.type === "LOAD_BALANCER" && (
+          {line.albIsPartialCostFallback && (
             <button
               type="button"
               onClick={() => onToggleAlbPartialCost(line.nodeId, false)}
@@ -365,10 +365,10 @@ export function CostPanel({
       <details className="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-700">
         <summary className="cursor-pointer font-medium text-gray-600 dark:text-gray-300">계산에 안 들어간 항목</summary>
         <p className="mt-1 text-gray-400 dark:text-gray-500">
-          스토리지·IOPS 요금은 아직 반영되지 않았어요. CDN 없이 ALB/EC2가 사용자에게 직접 응답하는
-          경로의 인터넷 데이터 전송(아웃바운드) 요금도 반영되지 않았어요(CDN을 거치는 경로는
-          CloudFront 자체 요금에 포함돼요) — 누진 구간·무료 제공량 정책을 같이 정할 사용량 기반 단계에서
-          반영할 계획이에요.
+          스토리지·IOPS 요금은 아직 반영되지 않았어요. CDN 없이 ALB/EC2/Fargate/Lambda가 사용자에게
+          직접 응답하는 경로의 인터넷 데이터 전송(아웃바운드) 요금은 반영됐어요(CDN을 거치는 경로는
+          CloudFront 자체 요금에 이미 포함돼요). 다만 API Gateway·ECS 자체·App Runner·Elastic
+          Beanstalk처럼 아직 기본 비용 계산 자체가 없는 타입은 이 요금도 같이 못 넣었어요.
         </p>
       </details>
 
