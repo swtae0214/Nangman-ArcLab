@@ -70,10 +70,13 @@ test("핵심 플로우: 생성 → 배치/연결 → 검증 → 시뮬레이션 
 
   try {
     // 1) 목록 페이지에서 아키텍처 생성 (Turbopack 첫 컴파일/첫 쿼리가 끝날 때까지 먼저 기다린다)
+    // 12단계에서 생성 입력칸이 대시보드 상단을 항상 차지하던 걸 버튼 + 팝업으로 옮겼다
+    // (CreateArchitectureDialog.tsx) — 버튼을 먼저 눌러야 이름 입력칸이 나타난다.
     await page.goto("/architectures");
     await expect(page.getByText("불러오는 중...")).toHaveCount(0);
-    await page.getByPlaceholder("새 아키텍처 이름").fill(architectureName);
     await page.getByRole("button", { name: "+ 새 아키텍처 시작하기" }).click();
+    await page.getByPlaceholder("예: 낭만인프라").fill(architectureName);
+    await page.getByRole("button", { name: "만들기" }).click();
     await page.waitForURL(/\/architectures\/[0-9a-f-]{36}$/);
     await expect(page.getByText("핵심 인프라")).toBeVisible(); // 팔레트가 실제로 마운트될 때까지 대기
 
@@ -93,22 +96,33 @@ test("핵심 플로우: 생성 → 배치/연결 → 검증 → 시뮬레이션 
     await expect(page.getByText("저장됨")).toBeVisible({ timeout: 10_000 });
 
     // 4) 정적 검증 실행 — ASG 없이 배치한 웹 서버 1대는 ASG-001(웹 서버 Auto Scaling 여부) 규칙에 걸려야 한다
-    await page.getByRole("button", { name: /검증하기|검증 중/ }).click();
+    await page.getByRole("button", { name: /검증 실행|검증 중/ }).click();
     await expect(page.getByText("웹 서버 계층의 Auto Scaling 여부")).toBeVisible();
 
-    // 5) 시뮬레이션 탭으로 이동해 기본값 그대로 실행
+    // 5) 사용자 노드를 추가하고 평균 요청 수를 입력 — 시뮬레이션 실행 버튼은 entryAvgRps가 없으면
+    //    비활성 상태로 남는다("사용자 노드에 평균 요청 수를 먼저 입력하세요" 툴팁).
+    await dragComponentOntoCanvas(page, "사용자 (User)", 500, 100);
+    await expect(page.locator(".react-flow__node").filter({ hasText: "사용자" })).toBeVisible();
+    await page.getByRole("button", { name: "이동 (V)" }).click();
+    await page.locator(".react-flow__node").filter({ hasText: "사용자" }).click({ force: true });
+    await page.locator('input[type="number"]').first().fill("50");
+    await page.locator('input[type="number"]').first().blur();
+    await page.getByRole("button", { name: "선택 해제" }).click();
+    await expect(page.getByText("저장됨")).toBeVisible({ timeout: 10_000 });
+
+    // 6) 시뮬레이션 탭으로 이동해 기본값 그대로 실행
     await page.getByRole("button", { name: "시뮬레이션", exact: true }).click();
     await page.getByRole("button", { name: /시뮬레이션 실행|실행 중/ }).click();
     await expect(page.getByText(/추정 가용성/)).toBeVisible();
 
-    // 6) 공유 링크 발급
+    // 7) 공유 링크 발급
     await page.getByRole("button", { name: "공유", exact: true }).click();
     const shareUrlInput = page.locator('input[readonly]');
     await expect(shareUrlInput).toBeVisible();
     const shareUrl = await shareUrlInput.inputValue();
     expect(shareUrl).toMatch(/\/shared\/[0-9a-f-]{36}$/);
 
-    // 7) 쿠키 없는 새 컨텍스트(익명 방문자)로 공유 링크 접속 — 읽기 전용이어야 함
+    // 8) 쿠키 없는 새 컨텍스트(익명 방문자)로 공유 링크 접속 — 읽기 전용이어야 함
     const sharedRelativeUrl = new URL(shareUrl).pathname;
     const anonymousContext = await context.browser()!.newContext();
     const anonymousPage = await anonymousContext.newPage();
@@ -118,16 +132,16 @@ test("핵심 플로우: 생성 → 배치/연결 → 검증 → 시뮬레이션 
     await expect(anonymousPage.locator("aside")).toHaveCount(0); // 컴포넌트 팔레트(aside)는 읽기 전용 화면엔 아예 렌더되지 않는다
     await anonymousContext.close();
 
-    // 8) 공유 해제
+    // 9) 공유 해제
     await page.getByRole("button", { name: "공유 해제" }).click();
     await expect(page.getByRole("button", { name: "공유", exact: true })).toBeVisible();
 
-    // 9) 목록(대시보드)으로 돌아가 삭제 — 삭제 버튼은 카드에 마우스를 올려야 보이고,
+    // 10) 목록(대시보드)으로 돌아가 삭제 — 삭제는 카드의 "더보기(⋯)" 메뉴 안에 있고,
     //    누르면 되돌릴 수 없다는 확인창이 한 번 더 뜬다.
     await page.goto("/architectures");
     const card = page.locator(".group").filter({ hasText: architectureName });
     await expect(card).toBeVisible();
-    await card.hover();
+    await card.getByRole("button", { name: "더보기" }).click();
     await card.getByRole("button", { name: "삭제" }).click();
     const confirmDialog = page.getByRole("alertdialog");
     await expect(confirmDialog).toBeVisible();
