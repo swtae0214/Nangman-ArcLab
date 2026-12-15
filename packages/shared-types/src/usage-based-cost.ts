@@ -390,6 +390,33 @@ export const LAMBDA_GB_SECOND_ARM_USD = 0.0000133334;
 export const LAMBDA_FREE_REQUESTS_PER_MONTH = 1_000_000;
 export const LAMBDA_FREE_GB_SECONDS_PER_MONTH = 400_000;
 
+/**
+ * 4단계(Lambda 고급 기능): 2026-12-15 AWS Price List Bulk API(AWSLambda, us-east-1)로 확인, 같은 날
+ * https://aws.amazon.com/lambda/pricing/ 페이지 텍스트와 교차 검증 완료.
+ * - Provisioned Concurrency "대기 중" 요금(프로비전해둔 동안 호출 여부와 무관하게 과금, SKU
+ *   BMKCD2ZCEYKTYYCB/MV7PTBS82AVCMXJJ): $0.0000041667/GB-s(x86), $0.0000033334/GB-s(arm64).
+ * - AWS 공식 페이지: "The Lambda free tier does not apply to functions enabling Provisioned
+ *   Concurrency." — Provisioned Concurrency를 켜면 그 함수는 상시 무료 제공량 대상에서 제외된다.
+ * - 프로비전 구간 중 실제 호출된 실행 시간은 평소보다 싼 할인 단가(SKU ZZF88MXYPS4DGSEZ,
+ *   $0.0000097222/GB-s)가 적용되지만, 이 계산기는 그 구간별 분리(얼마나 프로비전 용량 안에서
+ *   처리됐는지)를 모델링하지 않고 평소 온디맨드 단가(LAMBDA_GB_SECOND_X86_USD 등)를 그대로 써서
+ *   보수적으로(실제보다 약간 높게) 계산한다 — 이렇게 해야 이 프로젝트의 하한값 원칙(실제보다
+ *   적게 보여주지 않기)에 안전하다.
+ */
+export const LAMBDA_PROVISIONED_CONCURRENCY_GB_SECOND_X86_USD = 0.0000041667;
+export const LAMBDA_PROVISIONED_CONCURRENCY_GB_SECOND_ARM_USD = 0.0000033334;
+
+/**
+ * 4단계(Lambda 고급 기능): 2026-12-15 AWS Price List Bulk API(AWSLambda, SKU CVY5JH8RFRXMP92N/
+ * CH6HMM86MH4K8KCS)로 확인 — 아키텍처와 무관하게 동일 단가. 공식 페이지("Lambda Ephemeral
+ * Storage Pricing")와 교차 검증 완료: 함수당 512MB까지 무료, 512~10,240MB(1MB 단위)로 추가
+ * 설정 가능, 초과분은 GB-초당 $0.0000000309.
+ */
+export const LAMBDA_EPHEMERAL_STORAGE_GB_SECOND_USD = 0.0000000309;
+export const LAMBDA_FREE_EPHEMERAL_STORAGE_MB = 512;
+export const LAMBDA_MIN_EPHEMERAL_STORAGE_MB = 512;
+export const LAMBDA_MAX_EPHEMERAL_STORAGE_MB = 10_240;
+
 export const LAMBDA_MIN_MEMORY_MB = 128;
 export const LAMBDA_MAX_MEMORY_MB = 10_240;
 /** AWS Lambda 콘솔이 함수를 새로 만들 때 기본으로 채워주는 값 — 가정이 아니라 AWS 기본값. */
@@ -412,6 +439,10 @@ export interface LambdaCostInput {
   memoryMb: number;
   avgDurationMs: number;
   architecture: LambdaArchitecture;
+  /** 4단계: 프로비전해둘 동시성(인스턴스) 수. 0이거나 비우면 미사용(기존 온디맨드 방식 그대로). */
+  provisionedConcurrency?: number;
+  /** 4단계: 함수당 임시 스토리지(MB, 512~10,240). 비워두면 AWS 기본값(512MB, 무료). */
+  ephemeralStorageMb?: number;
 }
 
 export interface LambdaCostResult {
@@ -419,26 +450,46 @@ export interface LambdaCostResult {
   monthlyGbSeconds: number;
   requestCostUsd: number;
   durationCostUsd: number;
+  provisionedConcurrencyCostUsd: number;
+  ephemeralStorageCostUsd: number;
+  /** true면 Provisioned Concurrency 사용 중이라 AWS 정책상 상시 무료 제공량이 이 함수에 적용되지 않았다는 뜻. */
+  freeTierSkippedForProvisionedConcurrency: boolean;
   monthlyCostUsd: number;
 }
 
 export function computeLambdaCost(input: LambdaCostInput): LambdaCostResult {
   const memoryMb = normalizeLambdaMemoryMb(input.memoryMb);
   const monthlyInvocations = input.rps * SECONDS_PER_MONTH;
-  const monthlyGbSeconds = monthlyInvocations * (memoryMb / 1024) * (input.avgDurationMs / 1000);
+  const monthlySeconds = monthlyInvocations * (input.avgDurationMs / 1000);
+  const monthlyGbSeconds = monthlySeconds * (memoryMb / 1024);
 
-  const billableRequests = Math.max(0, monthlyInvocations - LAMBDA_FREE_REQUESTS_PER_MONTH);
-  const billableGbSeconds = Math.max(0, monthlyGbSeconds - LAMBDA_FREE_GB_SECONDS_PER_MONTH);
+  const hasProvisionedConcurrency = (input.provisionedConcurrency ?? 0) > 0;
+  const billableRequests = hasProvisionedConcurrency ? monthlyInvocations : Math.max(0, monthlyInvocations - LAMBDA_FREE_REQUESTS_PER_MONTH);
+  const billableGbSeconds = hasProvisionedConcurrency ? monthlyGbSeconds : Math.max(0, monthlyGbSeconds - LAMBDA_FREE_GB_SECONDS_PER_MONTH);
   const gbSecondRate = input.architecture === "arm64" ? LAMBDA_GB_SECOND_ARM_USD : LAMBDA_GB_SECOND_X86_USD;
 
   const requestCostUsd = billableRequests * LAMBDA_REQUEST_USD;
   const durationCostUsd = billableGbSeconds * gbSecondRate;
+
+  const provisionedConcurrencyRate =
+    input.architecture === "arm64" ? LAMBDA_PROVISIONED_CONCURRENCY_GB_SECOND_ARM_USD : LAMBDA_PROVISIONED_CONCURRENCY_GB_SECOND_X86_USD;
+  const provisionedConcurrencyCostUsd = hasProvisionedConcurrency
+    ? (input.provisionedConcurrency ?? 0) * (memoryMb / 1024) * provisionedConcurrencyRate * SECONDS_PER_MONTH
+    : 0;
+
+  const ephemeralStorageMb = input.ephemeralStorageMb ?? LAMBDA_FREE_EPHEMERAL_STORAGE_MB;
+  const billableEphemeralStorageGb = Math.max(0, (ephemeralStorageMb - LAMBDA_FREE_EPHEMERAL_STORAGE_MB) / 1024);
+  const ephemeralStorageCostUsd = billableEphemeralStorageGb * monthlySeconds * LAMBDA_EPHEMERAL_STORAGE_GB_SECOND_USD;
 
   return {
     monthlyInvocations: Math.round(monthlyInvocations * 100) / 100,
     monthlyGbSeconds: Math.round(monthlyGbSeconds * 100) / 100,
     requestCostUsd: Math.round(requestCostUsd * 100) / 100,
     durationCostUsd: Math.round(durationCostUsd * 100) / 100,
-    monthlyCostUsd: Math.round((requestCostUsd + durationCostUsd) * 100) / 100,
+    provisionedConcurrencyCostUsd: Math.round(provisionedConcurrencyCostUsd * 100) / 100,
+    ephemeralStorageCostUsd: Math.round(ephemeralStorageCostUsd * 100) / 100,
+    freeTierSkippedForProvisionedConcurrency: hasProvisionedConcurrency,
+    monthlyCostUsd:
+      Math.round((requestCostUsd + durationCostUsd + provisionedConcurrencyCostUsd + ephemeralStorageCostUsd) * 100) / 100,
   };
 }

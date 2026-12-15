@@ -86,7 +86,14 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       const memoryMb = node.data.lambdaMemoryMb ?? DEFAULT_LAMBDA_MEMORY_MB;
       const avgDurationMs = node.data.lambdaAvgDurationMs ?? DEFAULT_LAMBDA_AVG_DURATION_MS;
       const architecture = node.data.lambdaArchitecture ?? DEFAULT_LAMBDA_ARCHITECTURE;
-      total += computeLambdaCost({ rps, memoryMb, avgDurationMs, architecture }).monthlyCostUsd;
+      total += computeLambdaCost({
+        rps,
+        memoryMb,
+        avgDurationMs,
+        architecture,
+        provisionedConcurrency: node.data.lambdaProvisionedConcurrency,
+        ephemeralStorageMb: node.data.lambdaEphemeralStorageMb,
+      }).monthlyCostUsd;
       total += addInternetEgressIfDirect(node);
       continue;
     }

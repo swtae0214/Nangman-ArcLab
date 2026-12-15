@@ -238,6 +238,10 @@ export interface GraphNode {
      * DEFAULT_LAMBDA_ARCHITECTURE(x86_64, 가정값) 참고.
      */
     lambdaArchitecture?: 'x86_64' | 'arm64';
+    /** 4단계: LAMBDA 전용 — 프로비전해둘 동시성(인스턴스) 수. 비워두거나 0이면 미사용. */
+    lambdaProvisionedConcurrency?: number;
+    /** 4단계: LAMBDA 전용 — 함수당 임시 스토리지(MB, 512~10,240). 비워두면 AWS 기본값(512MB, 무료). */
+    lambdaEphemeralStorageMb?: number;
   };
 }
 

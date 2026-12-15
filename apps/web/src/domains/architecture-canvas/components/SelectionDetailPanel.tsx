@@ -46,6 +46,8 @@ interface SelectionDetailPanelProps {
       lambdaMemoryMb?: number;
       lambdaAvgDurationMs?: number;
       lambdaArchitecture?: "x86_64" | "arm64";
+      lambdaProvisionedConcurrency?: number;
+      lambdaEphemeralStorageMb?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;

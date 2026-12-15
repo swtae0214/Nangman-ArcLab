@@ -78,14 +78,18 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 요청 요금 = max(0, 월 호출수 - 1백만) × $0.0000002
 실행시간 요금 = max(0, 월 GB-초 - 40만) × GB-초당 단가(아키텍처별)
 월 비용 = 요청 요금 + 실행시간 요금
+        + (Provisioned Concurrency를 켰으면) 프로비전된 동시성 요금
+        + max(0, 임시 스토리지(MB) − 512) 기준 GB-초당 요금
 ```
 - 메모리(기본 128MB, "AWS 기본값"), 평균 실행시간(기본 200ms, "가정"), 아키텍처(기본 x86_64, "가정") 3가지를 입력받는다. 메모리는 128~10,240MB 정수로 보정.
 - x86_64와 arm64는 GB-초 단가가 다름(arm64가 더 쌈) — 요청 요금은 아키텍처와 무관하게 동일.
 - Lambda는 요청 수만큼 자동으로 확장되는 서비스라 **인스턴스 수를 곱하지 않는다**(Fargate 태스크 수와 다른 지점).
-- CDN과 같은 상시 무료 제공량(월 100만 요청 + 40만 GB-초)을 반영한다 — 4절 결정 참고.
-- rps=0이면 "트래픽 연결 없음: 처리량 0"으로 표시(프리티어라서 $0인 것과 구분). NAT Gateway와 달리 Lambda는 고정 요금이 없어서, 트래픽이 없으면 비용은 정말로 0이다.
-- 가격은 us-east-1 기준, 2026-12-10 AWS Price List Bulk API로 확인.
-- 백로그(2.6절 범위 밖): Provisioned Concurrency, 512MB 초과 임시 스토리지, SnapStart, Lambda@Edge, 데이터 전송, API Gateway 등 앞단 서비스 비용.
+- CDN과 같은 상시 무료 제공량(월 100만 요청 + 40만 GB-초)을 반영한다 — 4절 결정 참고. 단, **Provisioned Concurrency를 켠 함수는 AWS 정책상 이 무료 제공량 대상에서 제외된다**(요청/실행시간 둘 다 첫 건부터 과금).
+- rps=0이면 "트래픽 연결 없음: 처리량 0"으로 표시(프리티어라서 $0인 것과 구분). NAT Gateway와 달리 Lambda는 고정 요금이 없어서, 트래픽이 없으면 비용은 정말로 0이다 — 단 Provisioned Concurrency를 켠 경우는 예외로, 트래픽이 없어도 프로비전해둔 동시성만큼은 계속 과금된다.
+- **Provisioned Concurrency**(2026-12-15 추가): 프로비전해둔 동시성(인스턴스) 수 × 메모리(GB) × $0.0000041667(x86)/$0.0000033334(arm64) × 730시간. 켜둔 동안은 호출 여부와 무관하게 과금된다(AWS Price List Bulk API, SKU `BMKCD2ZCEYKTYYCB`/`MV7PTBS82AVCMXJJ`, us-east-1). 실제로는 프로비전 구간 중 호출된 실행 시간에 더 싼 할인 단가(SKU `ZZF88MXYPS4DGSEZ`, $0.0000097222/GB-s)가 적용되지만, 이 계산기는 그 구간 분리를 모델링하지 않고 요청/실행시간 요금 전체를 평소 온디맨드 단가로 계산한다 — 실제보다 살짝 높게 나올 수 있지만(하한값 원칙에 안전한 방향), 그만큼 더 정확한 추정이라고는 할 수 없다는 점을 안내 문구로 밝힌다.
+- **임시 스토리지(ephemeral storage)**(2026-12-15 추가): 함수당 기본 512MB 무료, 512~10,240MB(1MB 단위)로 설정 가능. 512MB 초과분만 "호출 1건당 실행 시간 × 초과 스토리지(GB)"를 GB-초로 환산해 $0.0000000309/GB-s로 과금(AWS Price List Bulk API, SKU `CVY5JH8RFRXMP92N`/`CH6HMM86MH4K8KCS`, 아키텍처 무관 동일 단가. 공식 가격 페이지 예제 텍스트와 교차 검증 완료).
+- 가격은 us-east-1 기준, 2026-12-10(기본 요청/실행시간)·2026-12-15(Provisioned Concurrency·임시 스토리지) AWS Price List Bulk API로 확인.
+- 백로그(2.6절 범위 밖): SnapStart(활성화해도 추가 요금이 거의 없어 반영할 실익이 작음), Lambda@Edge(이 캔버스에 별도 컴포넌트 타입이 없음), API Gateway 등 앞단 서비스 비용(그 자체 기본 비용 계산이 아직 없음).
 
 ### 2.7 인터넷 데이터 전송(아웃바운드, Data Transfer Out) — 사용량 기반(4단계, 가장 최근 추가)
 ```
@@ -149,7 +153,8 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 ## 6. 백로그 (의도적으로 미착수, 합의된 항목)
 
 1. (미래 기능, 지금은 해당 없음) 그룹/서브넷 박스(VPC/Subnet/AZ 등) 자체를 엣지의 출발점·도착점으로 연결하는 기능 — 2026-12-15 확인: `GroupNode.tsx`/`LogicalGroupNode.tsx`는 React Flow `Handle`이 없어서 지금 UI에서는 그룹 박스 자체에 선을 연결하는 게 애초에 불가능하다(리프 노드끼리 연결은 정상 동작하고, `computeNodeRps`도 `parentId`와 무관하게 리프 단위로 이미 잘 전파됨 — 지금 당장 고칠 버그 없음). 나중에 그룹 박스에 연결 핸들을 추가하는 기능을 만들게 되면, 그때 "그룹에 연결하면 그 안의 멤버 전체에 어떻게 트래픽을 전파할지"를 함께 설계해야 한다.
-2. Provisioned Concurrency 등 Lambda 고급 기능(2.6절).
+2. Lambda 고급 기능(2.6절) 중 SnapStart·Lambda@Edge·API Gateway 등 앞단 서비스 비용(사유는 2.6절 백로그 참고).
+   - ~~Lambda Provisioned Concurrency·512MB 초과 임시 스토리지~~ — 2026-12-15 구현 완료(2.6절 참고).
    - ~~Fargate 퍼블릭 IPv4/임시 스토리지 초과분~~ — 2026-12-15 구현 완료(2.4절 참고). vCPU/메모리와 같은 공식으로 반영됨.
    - ~~AZ 간 전송 요금~~ — 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer`, us-east-1)로 확인: 일반적인 EC2↔EC2/ELB AZ 간 전송은 현재 **$0.00/GB(무료)**라서 반영할 요금 자체가 없음(SKU `ZAABTWMCFZUXNRMA`/`22AJRQH2RDJKRGKF`, "regional data transfer - in/out/between EC2 Azs or using elastic IPs or ELB"). 예외로 **VPC 피어링(VPC Peering)**을 통해 AZ를 넘는 트래픽만 $0.01/GB(양방향)로 과금되는데, 이 캔버스엔 VPC 피어링 컴포넌트 자체가 아직 없어서(2026-12-15 확인, `COMPONENT_TYPES`에 없음) 지금은 해당 없음. → **나중에 AWS 컴포넌트를 더 추가할 때 VPC 피어링도 추가하게 되면, 그때 이 $0.01/GB 요금을 같이 넣는다.**
 3. 컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재(MULTIAZ-001/002는 "그룹에 포함됐는지"만 확인).

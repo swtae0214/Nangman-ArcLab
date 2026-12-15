@@ -317,6 +317,41 @@ describe("summarizeArchitectureCost — 3단계: LAMBDA", () => {
     );
     expect(arm.totalMonthlyCostUsd).toBeLessThan(x86.totalMonthlyCostUsd);
   });
+
+  it("Provisioned Concurrency를 켜면 구성요소가 추가되고, 프리티어 문구 대신 전용 안내가 붙는다(RPS=0이어도 비용이 0이 아니다)", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fn1", "LAMBDA", { label: "Fn", lambdaProvisionedConcurrency: 2 })],
+      PRESETS,
+      new Map([["fn1", 0]]),
+    );
+    const line = summary.lines[0]!;
+
+    expect(line.components!.map((component) => component.label)).toContain("프로비전된 동시성");
+    expect(line.monthlyCostUsd).toBeGreaterThan(0);
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("Provisioned Concurrency");
+    expect(line.partialNote).toContain("프리티어 미적용");
+  });
+
+  it("임시 스토리지를 512MB 초과로 설정하면 초과분 요금 구성요소가 추가된다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fn1", "LAMBDA", { label: "Fn", lambdaEphemeralStorageMb: 1024 })],
+      PRESETS,
+      new Map([["fn1", 100]]),
+    );
+    const line = summary.lines[0]!;
+    expect(line.components!.map((component) => component.label)).toContain("임시 스토리지 초과분");
+  });
+
+  it("임시 스토리지를 512MB 이하로 설정하면 무료라서 추가 구성요소가 없다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fn1", "LAMBDA", { label: "Fn", lambdaEphemeralStorageMb: 512 })],
+      PRESETS,
+      new Map([["fn1", 100]]),
+    );
+    const line = summary.lines[0]!;
+    expect(line.components).toHaveLength(2);
+  });
 });
 
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {

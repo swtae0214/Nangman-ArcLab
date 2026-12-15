@@ -123,6 +123,18 @@ export class NodeDataDto {
   @IsOptional()
   @IsIn(LAMBDA_ARCHITECTURES)
   lambdaArchitecture?: (typeof LAMBDA_ARCHITECTURES)[number];
+
+  // 4단계: LAMBDA 전용 — 프로비전해둘 동시성(인스턴스) 수 / 함수당 임시 스토리지(MB, 512~10,240).
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  lambdaProvisionedConcurrency?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(512)
+  @Max(10_240)
+  lambdaEphemeralStorageMb?: number;
 }
 
 export class GraphNodeDto {

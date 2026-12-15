@@ -38,9 +38,13 @@ export function formatMonthlyCostUsd(amountUsd: number): string {
 const A1_TYPES: ComponentType[] = ["AURORA", "AURORA_REPLICA", "DOCUMENT_DB", "DOCUMENT_DB_REPLICA", "REDSHIFT", "OPENSEARCH"];
 const A1_EXCLUDED_ITEMS_NOTE = "스토리지·IOPS·백업·서버리스 모드 요금 미반영(인스턴스 시간당 요금만 포함)";
 
-/** 3단계: Lambda 비용 계산이 반영하지 않는 항목 — Provisioned Concurrency 등은 범위 밖(백로그)으로 뺐다. */
-const LAMBDA_EXCLUDED_ITEMS_NOTE_BASE =
-  "Provisioned Concurrency 요금 미반영 · 임시 스토리지(512MB 초과분) 요금 미반영 · SnapStart 요금 미반영 · Lambda@Edge 요금 미반영 · 데이터 전송 요금 미반영 · API Gateway 등 앞단 서비스 요금 미반영";
+/**
+ * 4단계: Lambda 비용 계산이 반영하지 않는 항목 — Provisioned Concurrency/임시 스토리지/데이터
+ * 전송은 이번에(2026-12-15) 구현 완료되어 빠졌다. SnapStart는 활성화해도 추가 요금이 거의 없고
+ * (AWS 2024년 요금제 변경), Lambda@Edge는 이 캔버스에 별도 컴포넌트 타입이 없어서, API Gateway
+ * 등 앞단 서비스는 그 자체 기본 비용 계산이 아직 없어서 범위 밖(백로그)으로 남겨뒀다.
+ */
+const LAMBDA_EXCLUDED_ITEMS_NOTE_BASE = "SnapStart·Lambda@Edge·API Gateway 등 앞단 서비스 요금 미반영";
 
 /**
  * 성우 결정(2026-12-11): CDN/Lambda의 무료 제공량은 "계정 하나 = 이 다이어그램 하나"인 개인/학습용
@@ -52,6 +56,14 @@ const CDN_FREE_TIER_PARTIAL_NOTE =
   "프리티어(월 1TB 전송 + 1천만 요청) 반영됨 — 계정별로 이미 다른 용도로 쓴 프리티어가 있으면 실제 청구액은 더 클 수 있어요";
 const LAMBDA_FREE_TIER_PARTIAL_NOTE =
   "프리티어(월 100만 요청 + 40만 GB-초) 반영됨 — 계정별로 이미 다른 용도로 쓴 프리티어가 있으면 실제 청구액은 더 클 수 있어요";
+/**
+ * 4단계: AWS 공식 정책상 "Provisioned Concurrency를 켠 함수는 상시 무료 제공량 대상에서 빠진다" —
+ * 그래서 이 경우 프리티어 문구 대신 이걸 쓴다. 또한 프로비전 구간 중 실제 호출된 실행 시간은 AWS가
+ * 더 싼 할인 단가를 적용하는데, 이 계산기는 그 구간 분리를 모델링하지 않고 평소 단가를 그대로 써서
+ * 보수적으로(실제보다 약간 높게) 계산한다는 점도 같이 알린다.
+ */
+const LAMBDA_PROVISIONED_CONCURRENCY_PARTIAL_NOTE =
+  "Provisioned Concurrency 사용 중 — AWS 정책상 프리티어 미적용 · 프로비전 구간 전용 할인 단가는 반영 안 하고 평소 단가로 보수적으로 계산했어요";
 /** NAT와 같은 문구 — 고정 요금이 없는 타입(CDN/Lambda)에서 트래픽이 0이면 "계산 안 됨"이 아니라 "정말 0"임을 분명히 한다. */
 const NO_TRAFFIC_PARTIAL_NOTE = "트래픽 연결 없음: 처리량 0";
 
@@ -310,7 +322,9 @@ function computeLambdaOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, 
   const memoryMb = node.data.lambdaMemoryMb ?? DEFAULT_LAMBDA_MEMORY_MB;
   const avgDurationMs = node.data.lambdaAvgDurationMs ?? DEFAULT_LAMBDA_AVG_DURATION_MS;
   const architecture = node.data.lambdaArchitecture ?? DEFAULT_LAMBDA_ARCHITECTURE;
-  const result = computeLambdaCost({ rps, memoryMb, avgDurationMs, architecture });
+  const provisionedConcurrency = node.data.lambdaProvisionedConcurrency;
+  const ephemeralStorageMb = node.data.lambdaEphemeralStorageMb;
+  const result = computeLambdaCost({ rps, memoryMb, avgDurationMs, architecture, provisionedConcurrency, ephemeralStorageMb });
 
   const components: CostComponent[] = [
     {
@@ -326,15 +340,37 @@ function computeLambdaOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, 
       subtotalUsd: result.durationCostUsd,
     },
   ];
+  if (result.provisionedConcurrencyCostUsd > 0) {
+    components.push({
+      label: "프로비전된 동시성",
+      quantity: provisionedConcurrency ?? 0,
+      unitCostUsd: provisionedConcurrency ? result.provisionedConcurrencyCostUsd / provisionedConcurrency : 0,
+      subtotalUsd: result.provisionedConcurrencyCostUsd,
+    });
+  }
+  if (result.ephemeralStorageCostUsd > 0) {
+    components.push({
+      label: "임시 스토리지 초과분",
+      quantity: 1,
+      unitCostUsd: result.ephemeralStorageCostUsd,
+      subtotalUsd: result.ephemeralStorageCostUsd,
+    });
+  }
 
   const excludedItemsNote = `월 약 ${Math.round(result.monthlyInvocations).toLocaleString()}건 호출(가정) · ${LAMBDA_EXCLUDED_ITEMS_NOTE_BASE}`;
+
+  const partialNote = result.freeTierSkippedForProvisionedConcurrency
+    ? LAMBDA_PROVISIONED_CONCURRENCY_PARTIAL_NOTE
+    : rps === 0
+      ? NO_TRAFFIC_PARTIAL_NOTE
+      : LAMBDA_FREE_TIER_PARTIAL_NOTE;
 
   return {
     monthlyCostUsd: sumComponents(components),
     components,
     excludedItemsNote,
     isPartial: true,
-    partialNote: rps === 0 ? NO_TRAFFIC_PARTIAL_NOTE : LAMBDA_FREE_TIER_PARTIAL_NOTE,
+    partialNote,
   };
 }
 

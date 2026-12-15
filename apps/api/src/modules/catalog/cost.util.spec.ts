@@ -170,6 +170,27 @@ describe('estimateMonthlyCostUsd', () => {
       const graph: ArchitectureGraph = { nodes: [node('fn', 'LAMBDA')], edges: [] };
       expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
     });
+
+    it('Provisioned Concurrency를 켜면 트래픽이 없어도 비용이 0보다 크다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('fn', 'LAMBDA', { lambdaProvisionedConcurrency: 2 })],
+        edges: [],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('임시 스토리지를 512MB 초과로 설정하면 합계가 더 커진다', () => {
+      const withoutOverage: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('fn', 'LAMBDA')],
+        edges: [{ id: 'e1', source: 'web', target: 'fn' }],
+      };
+      const withOverage: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('fn', 'LAMBDA', { lambdaEphemeralStorageMb: 2048 })],
+        edges: [{ id: 'e1', source: 'web', target: 'fn' }],
+      };
+
+      expect(estimateMonthlyCostUsd(withOverage, [])).toBeGreaterThan(estimateMonthlyCostUsd(withoutOverage, []));
+    });
   });
 
   /**

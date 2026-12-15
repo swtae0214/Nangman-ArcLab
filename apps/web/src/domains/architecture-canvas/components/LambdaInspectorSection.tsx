@@ -7,7 +7,10 @@ import {
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
   DEFAULT_LAMBDA_MEMORY_MB,
+  LAMBDA_FREE_EPHEMERAL_STORAGE_MB,
+  LAMBDA_MAX_EPHEMERAL_STORAGE_MB,
   LAMBDA_MAX_MEMORY_MB,
+  LAMBDA_MIN_EPHEMERAL_STORAGE_MB,
   LAMBDA_MIN_MEMORY_MB,
   type LambdaArchitecture,
 } from "../usage-based-cost";
@@ -25,7 +28,13 @@ export function LambdaInspectorSection({
   elementInfo: SelectedElementInfo;
   onUpdateUsageBasedCostSettings: (
     nodeId: string,
-    patch: { lambdaMemoryMb?: number; lambdaAvgDurationMs?: number; lambdaArchitecture?: LambdaArchitecture },
+    patch: {
+      lambdaMemoryMb?: number;
+      lambdaAvgDurationMs?: number;
+      lambdaArchitecture?: LambdaArchitecture;
+      lambdaProvisionedConcurrency?: number;
+      lambdaEphemeralStorageMb?: number;
+    },
   ) => void;
 }) {
   const rps = elementInfo.computedRps ?? 0;
@@ -36,7 +45,16 @@ export function LambdaInspectorSection({
   const isDefaultDuration = elementInfo.lambdaAvgDurationMs === undefined;
   const architecture = elementInfo.lambdaArchitecture ?? DEFAULT_LAMBDA_ARCHITECTURE;
   const isDefaultArchitecture = elementInfo.lambdaArchitecture === undefined;
-  const cost = computeLambdaCost({ rps, memoryMb, avgDurationMs, architecture });
+  const provisionedConcurrency = elementInfo.lambdaProvisionedConcurrency ?? 0;
+  const ephemeralStorageMb = elementInfo.lambdaEphemeralStorageMb ?? LAMBDA_FREE_EPHEMERAL_STORAGE_MB;
+  const cost = computeLambdaCost({
+    rps,
+    memoryMb,
+    avgDurationMs,
+    architecture,
+    provisionedConcurrency,
+    ephemeralStorageMb,
+  });
 
   return (
     <div>
@@ -114,6 +132,48 @@ export function LambdaInspectorSection({
           </select>
         </label>
 
+        <label className="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
+          프로비전된 동시성
+          <span className="flex items-center gap-1">
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={provisionedConcurrency}
+              onChange={(event) =>
+                onUpdateUsageBasedCostSettings(elementInfo.id, {
+                  lambdaProvisionedConcurrency: event.target.value === "" ? undefined : Number(event.target.value),
+                })
+              }
+              className="w-20 rounded border border-gray-300 px-2 py-1 text-right text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            />
+            개
+          </span>
+        </label>
+
+        <label className="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
+          임시 스토리지
+          <span className="flex items-center gap-1">
+            <input
+              type="number"
+              min={LAMBDA_MIN_EPHEMERAL_STORAGE_MB}
+              max={LAMBDA_MAX_EPHEMERAL_STORAGE_MB}
+              step={1}
+              value={ephemeralStorageMb}
+              onChange={(event) =>
+                onUpdateUsageBasedCostSettings(elementInfo.id, {
+                  lambdaEphemeralStorageMb: event.target.value === "" ? undefined : Number(event.target.value),
+                })
+              }
+              className="w-20 rounded border border-gray-300 px-2 py-1 text-right text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            />
+            MB
+          </span>
+        </label>
+        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+          기본 {LAMBDA_FREE_EPHEMERAL_STORAGE_MB}MB까지 무료, 최대 {LAMBDA_MAX_EPHEMERAL_STORAGE_MB}MB까지 설정할 수 있어요.
+        </p>
+
         <div className="flex flex-col gap-1 border-t border-gray-100 pt-2 text-xs dark:border-gray-800">
           {isNoTraffic && (
             <p className="rounded bg-amber-50 px-1.5 py-1 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
@@ -132,19 +192,35 @@ export function LambdaInspectorSection({
             <span>실행 시간 요금</span>
             <span>${cost.durationCostUsd.toFixed(2)}</span>
           </div>
+          {cost.provisionedConcurrencyCostUsd > 0 && (
+            <div className="flex items-center justify-between font-medium text-gray-700 dark:text-gray-200">
+              <span>프로비전된 동시성 요금</span>
+              <span>${cost.provisionedConcurrencyCostUsd.toFixed(2)}</span>
+            </div>
+          )}
+          {cost.ephemeralStorageCostUsd > 0 && (
+            <div className="flex items-center justify-between font-medium text-gray-700 dark:text-gray-200">
+              <span>임시 스토리지 초과분</span>
+              <span>${cost.ephemeralStorageCostUsd.toFixed(2)}</span>
+            </div>
+          )}
           <div className="mt-1 flex items-center justify-between border-t border-gray-100 pt-1 font-semibold text-gray-800 dark:border-gray-800 dark:text-gray-100">
             <span>월 예상 비용</span>
             <span>${formatMonthlyCostUsd(cost.monthlyCostUsd)}</span>
           </div>
-          {!isNoTraffic && (
+          {cost.freeTierSkippedForProvisionedConcurrency ? (
             <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-              프리티어(월 100만 요청 + 40만 GB-초) 반영됨 — 계정별로 이미 다른 용도로 쓴 프리티어가 있으면 실제 청구액은 더 클 수 있어요.
+              Provisioned Concurrency 사용 중 — AWS 정책상 프리티어 미적용. 프로비전 구간 전용 할인 단가는 반영 안 하고 평소 단가로
+              보수적으로 계산했어요.
             </p>
+          ) : (
+            !isNoTraffic && (
+              <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
+                프리티어(월 100만 요청 + 40만 GB-초) 반영됨 — 계정별로 이미 다른 용도로 쓴 프리티어가 있으면 실제 청구액은 더 클 수 있어요.
+              </p>
+            )
           )}
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
-            Provisioned Concurrency·임시 스토리지(512MB 초과분)·SnapStart·Lambda@Edge·데이터 전송·API Gateway 등 앞단 서비스 요금은
-            미반영이에요.
-          </p>
+          <p className="text-[11px] text-gray-400 dark:text-gray-500">SnapStart·Lambda@Edge·API Gateway 등 앞단 서비스 요금은 미반영이에요.</p>
         </div>
       </div>
     </div>

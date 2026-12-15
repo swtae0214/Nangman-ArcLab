@@ -62,6 +62,10 @@ export interface FlowNodeData extends Record<string, unknown> {
   lambdaAvgDurationMs?: number;
   /** 3단계: LAMBDA 전용 — 아키텍처. 기본값 x86_64(가정). */
   lambdaArchitecture?: "x86_64" | "arm64";
+  /** 4단계: LAMBDA 전용 — 프로비전해둘 동시성(인스턴스) 수. 비워두거나 0이면 미사용. */
+  lambdaProvisionedConcurrency?: number;
+  /** 4단계: LAMBDA 전용 — 함수당 임시 스토리지(MB, 512~10,240). 비워두면 AWS 기본값(512MB, 무료). */
+  lambdaEphemeralStorageMb?: number;
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -132,6 +136,10 @@ export interface SelectedElementInfo {
   lambdaAvgDurationMs?: number;
   /** 3단계: LAMBDA 노드일 때만 값이 있다 — 아키텍처. */
   lambdaArchitecture?: "x86_64" | "arm64";
+  /** 4단계: LAMBDA 노드일 때만 값이 있다 — 프로비전해둔 동시성(인스턴스) 수. */
+  lambdaProvisionedConcurrency?: number;
+  /** 4단계: LAMBDA 노드일 때만 값이 있다 — 함수당 임시 스토리지(MB). */
+  lambdaEphemeralStorageMb?: number;
   /** F4: 프리셋 선택 가능 타입(WEB_SERVER/DB_PRIMARY/DB_REPLICA/CACHE) 노드일 때만 값이 있다. */
   presetCode?: string;
   /** F4: 위와 같은 타입 전용 — 같은 프리셋을 몇 대 쓰는지. */
@@ -207,6 +215,8 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         lambdaMemoryMb: node.data.lambdaMemoryMb,
         lambdaAvgDurationMs: node.data.lambdaAvgDurationMs,
         lambdaArchitecture: node.data.lambdaArchitecture,
+        lambdaProvisionedConcurrency: node.data.lambdaProvisionedConcurrency,
+        lambdaEphemeralStorageMb: node.data.lambdaEphemeralStorageMb,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -278,6 +288,8 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.lambdaMemoryMb != null ? { lambdaMemoryMb: node.data.lambdaMemoryMb } : {}),
       ...(node.data.lambdaAvgDurationMs != null ? { lambdaAvgDurationMs: node.data.lambdaAvgDurationMs } : {}),
       ...(node.data.lambdaArchitecture ? { lambdaArchitecture: node.data.lambdaArchitecture } : {}),
+      ...(node.data.lambdaProvisionedConcurrency != null ? { lambdaProvisionedConcurrency: node.data.lambdaProvisionedConcurrency } : {}),
+      ...(node.data.lambdaEphemeralStorageMb != null ? { lambdaEphemeralStorageMb: node.data.lambdaEphemeralStorageMb } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({
