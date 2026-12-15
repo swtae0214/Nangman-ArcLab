@@ -46,6 +46,10 @@ export interface FlowNodeData extends Record<string, unknown> {
   fargateVcpu?: number;
   /** 2단계: FARGATE 전용 — 태스크당 메모리(GB). */
   fargateMemoryGb?: number;
+  /** 4단계: FARGATE 전용 — 이 태스크에 퍼블릭 IPv4를 붙였는지. 기본값 false(미사용, 요금 없음). */
+  fargatePublicIp?: boolean;
+  /** 4단계: FARGATE 전용 — 태스크당 임시 스토리지(GB, 20~200). 비워두면 AWS 기본값(20GB, 무료). */
+  fargateEphemeralStorageGb?: number;
   /** 13단계: SQS/Kinesis Data Streams 전용 — 컨슈머가 초당 처리할 수 있는 메시지(레코드) 수. */
   queueConsumerThroughputRps?: number;
   /** 15단계: IAM 전용 — 이 역할이 차단한 리소스 노드 id 목록. 없으면 전체 허용. */
@@ -138,6 +142,10 @@ export interface SelectedElementInfo {
   fargateVcpu?: number;
   /** 2단계: FARGATE 노드일 때만 값이 있다 — 태스크당 메모리(GB). */
   fargateMemoryGb?: number;
+  /** 4단계: FARGATE 노드일 때만 값이 있다 — 이 태스크에 퍼블릭 IPv4를 붙였는지. */
+  fargatePublicIp?: boolean;
+  /** 4단계: FARGATE 노드일 때만 값이 있다 — 태스크당 임시 스토리지(GB, 20~200). */
+  fargateEphemeralStorageGb?: number;
   /** 13단계: SQS/Kinesis Data Streams 노드일 때만 값이 있다 — 컨슈머 처리 능력(초당 메시지/레코드 수). */
   queueConsumerThroughputRps?: number;
   /**
@@ -191,6 +199,8 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount,
         fargateVcpu: node.data.fargateVcpu,
         fargateMemoryGb: node.data.fargateMemoryGb,
+        fargatePublicIp: node.data.fargatePublicIp,
+        fargateEphemeralStorageGb: node.data.fargateEphemeralStorageGb,
         queueConsumerThroughputRps: node.data.queueConsumerThroughputRps,
         blockedTargetIds: node.data.blockedTargetIds,
         natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall,
@@ -260,6 +270,8 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.appRunnerMinInstanceCount != null ? { appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount } : {}),
       ...(node.data.fargateVcpu != null ? { fargateVcpu: node.data.fargateVcpu } : {}),
       ...(node.data.fargateMemoryGb != null ? { fargateMemoryGb: node.data.fargateMemoryGb } : {}),
+      ...(node.data.fargatePublicIp != null ? { fargatePublicIp: node.data.fargatePublicIp } : {}),
+      ...(node.data.fargateEphemeralStorageGb != null ? { fargateEphemeralStorageGb: node.data.fargateEphemeralStorageGb } : {}),
       ...(node.data.queueConsumerThroughputRps != null ? { queueConsumerThroughputRps: node.data.queueConsumerThroughputRps } : {}),
       ...(node.data.blockedTargetIds && node.data.blockedTargetIds.length > 0 ? { blockedTargetIds: node.data.blockedTargetIds } : {}),
       ...(node.data.natAvgPayloadKbPerCall != null ? { natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall } : {}),

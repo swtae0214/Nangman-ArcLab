@@ -38,9 +38,6 @@ export function formatMonthlyCostUsd(amountUsd: number): string {
 const A1_TYPES: ComponentType[] = ["AURORA", "AURORA_REPLICA", "DOCUMENT_DB", "DOCUMENT_DB_REPLICA", "REDSHIFT", "OPENSEARCH"];
 const A1_EXCLUDED_ITEMS_NOTE = "스토리지·IOPS·백업·서버리스 모드 요금 미반영(인스턴스 시간당 요금만 포함)";
 
-/** 2단계: Fargate 비용 계산이 반영하지 않는 항목 — 퍼블릭 IPv4와 임시 스토리지는 쓰는 사람이 많지 않거나 기본 무료 구간이 넉넉해서 범위 밖으로 뺐다. */
-const FARGATE_EXCLUDED_ITEMS_NOTE = "퍼블릭 IPv4 요금 미반영(태스크당 시간당 $0.005) · 임시 스토리지(ephemeral storage) 요금 미반영(기본 20GB 무료)";
-
 /** 3단계: Lambda 비용 계산이 반영하지 않는 항목 — Provisioned Concurrency 등은 범위 밖(백로그)으로 뺐다. */
 const LAMBDA_EXCLUDED_ITEMS_NOTE_BASE =
   "Provisioned Concurrency 요금 미반영 · 임시 스토리지(512MB 초과분) 요금 미반영 · SnapStart 요금 미반영 · Lambda@Edge 요금 미반영 · 데이터 전송 요금 미반영 · API Gateway 등 앞단 서비스 요금 미반영";
@@ -255,12 +252,20 @@ function computeFargateOutcome(node: FlowNode): CostOutcome {
   }
 
   const taskCount = normalizeInstanceCount(node.data.instanceCount);
-  const cost = computeFargateCost({ vcpu: fargateVcpu, memoryGb: fargateMemoryGb, taskCount });
+  const hasPublicIp = node.data.fargatePublicIp ?? false;
+  const ephemeralStorageGb = node.data.fargateEphemeralStorageGb;
+  const cost = computeFargateCost({ vcpu: fargateVcpu, memoryGb: fargateMemoryGb, taskCount, hasPublicIp, ephemeralStorageGb });
   const components: CostComponent[] = [
     { label: "vCPU-시간", quantity: fargateVcpu * taskCount, unitCostUsd: cost.vcpuMonthlyCostUsd / (fargateVcpu * taskCount), subtotalUsd: cost.vcpuMonthlyCostUsd },
     { label: "GB-시간", quantity: fargateMemoryGb * taskCount, unitCostUsd: cost.memoryMonthlyCostUsd / (fargateMemoryGb * taskCount), subtotalUsd: cost.memoryMonthlyCostUsd },
   ];
-  return { monthlyCostUsd: sumComponents(components), components, excludedItemsNote: FARGATE_EXCLUDED_ITEMS_NOTE };
+  if (cost.publicIpMonthlyCostUsd > 0) {
+    components.push({ label: "퍼블릭 IPv4", quantity: taskCount, unitCostUsd: cost.publicIpMonthlyCostUsd / taskCount, subtotalUsd: cost.publicIpMonthlyCostUsd });
+  }
+  if (cost.ephemeralStorageMonthlyCostUsd > 0) {
+    components.push({ label: "임시 스토리지 초과분", quantity: taskCount, unitCostUsd: cost.ephemeralStorageMonthlyCostUsd / taskCount, subtotalUsd: cost.ephemeralStorageMonthlyCostUsd });
+  }
+  return { monthlyCostUsd: sumComponents(components), components };
 }
 
 /**

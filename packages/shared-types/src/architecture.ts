@@ -189,6 +189,10 @@ export interface GraphNode {
     fargateVcpu?: number;
     /** 2단계: FARGATE 전용 — 이 태스크에 할당한 메모리(GB). fargateVcpu와 유효한 조합이어야 한다. */
     fargateMemoryGb?: number;
+    /** 4단계: FARGATE 전용 — 이 태스크에 퍼블릭 IPv4를 붙였는지. 기본값 false(미사용, 요금 없음). */
+    fargatePublicIp?: boolean;
+    /** 4단계: FARGATE 전용 — 태스크당 임시 스토리지(GB, 20~200). 비워두면 AWS 기본값(20GB, 무료). */
+    fargateEphemeralStorageGb?: number;
     /**
      * 13단계: APP_RUNNER 전용 — App Runner 자체 오토스케일링 설정의 최소 인스턴스 수(min size).
      * ECS/Elastic Beanstalk처럼 "인스턴스 노드를 여러 개 그려서 ASG로 묶는" 방식이 아니라, App

@@ -111,6 +111,8 @@ export interface ArchitectureCanvasHandle {
       albAcceptPartialCost?: boolean;
       fargateVcpu?: number;
       fargateMemoryGb?: number;
+      fargatePublicIp?: boolean;
+      fargateEphemeralStorageGb?: number;
       natAvgPayloadKbPerCall?: number;
       lambdaMemoryMb?: number;
       lambdaAvgDurationMs?: number;
@@ -796,7 +798,13 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
         : {}),
       ...(node.type === "APP_RUNNER" ? { appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount } : {}),
       ...(node.type === "FARGATE"
-        ? { fargateVcpu: node.data.fargateVcpu, fargateMemoryGb: node.data.fargateMemoryGb, instanceCount: node.data.instanceCount }
+        ? {
+            fargateVcpu: node.data.fargateVcpu,
+            fargateMemoryGb: node.data.fargateMemoryGb,
+            fargatePublicIp: node.data.fargatePublicIp,
+            fargateEphemeralStorageGb: node.data.fargateEphemeralStorageGb,
+            instanceCount: node.data.instanceCount,
+          }
         : {}),
       ...(node.type === "SQS" || node.type === "KINESIS_DATA_STREAMS"
         ? { queueConsumerThroughputRps: node.data.queueConsumerThroughputRps }

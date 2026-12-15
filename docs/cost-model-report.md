@@ -50,11 +50,15 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 
 ### 2.4 Fargate — 사용량 기반(vCPU/메모리 조합)
 ```
-월 비용 = vCPU × $0.04048 × 730시간 × 태스크수 + 메모리(GB) × $0.004445 × 730시간 × 태스크수
+월 비용 = vCPU × $0.04048 × 730시간 × 태스크수
+        + 메모리(GB) × $0.004445 × 730시간 × 태스크수
+        + (퍼블릭 IPv4를 켰으면) $0.005 × 730시간 × 태스크수
+        + max(0, 임시 스토리지(GB) − 20) × $0.000111 × 730시간 × 태스크수
 ```
 - vCPU/메모리를 아직 안 골랐으면 계산 제외.
-- **퍼블릭 IPv4($0.005/태스크·시간)와 임시 스토리지(20GB 초과분) 요금 미반영** — 고정 문구로 항상 표시.
-- 무료 제공량 로직 없음(Fargate 컴퓨트 자체는 AWS 프리티어 대상이 아님).
+- 퍼블릭 IPv4는 기본 꺼짐(off, 요금 없음) — 2026-12-15 AWS Price List Bulk API(AmazonVPC, SKU `4GQUNXTFWVSGPUZK`, "Hourly charge for In-use Public IPv4 Addresses")로 확인, 프리티어 없이 첫 번째 주소부터 바로 과금되고 유휴 상태도 동일 요율.
+- 임시 스토리지(ephemeral storage)는 태스크당 기본 20GB 무료, 최대 200GB까지 설정 가능. 20GB 초과분만 GB-시간당 $0.000111 과금(2026-12-15 AWS Price List Bulk API, AmazonECS, SKU `7KPDPTDSCT4J3Z64`로 확인 — 공식 가격 페이지의 초당 요율 $0.0000000308과 교차 검증 완료).
+- 무료 제공량 로직 없음(Fargate 컴퓨트 자체는 AWS 프리티어 대상이 아님, 단 임시 스토리지 20GB는 위와 같이 별도로 무료).
 
 ### 2.5 NAT Gateway — 사용량 기반(3단계)
 ```
@@ -145,7 +149,8 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 ## 6. 백로그 (의도적으로 미착수, 합의된 항목)
 
 1. (미래 기능, 지금은 해당 없음) 그룹/서브넷 박스(VPC/Subnet/AZ 등) 자체를 엣지의 출발점·도착점으로 연결하는 기능 — 2026-12-15 확인: `GroupNode.tsx`/`LogicalGroupNode.tsx`는 React Flow `Handle`이 없어서 지금 UI에서는 그룹 박스 자체에 선을 연결하는 게 애초에 불가능하다(리프 노드끼리 연결은 정상 동작하고, `computeNodeRps`도 `parentId`와 무관하게 리프 단위로 이미 잘 전파됨 — 지금 당장 고칠 버그 없음). 나중에 그룹 박스에 연결 핸들을 추가하는 기능을 만들게 되면, 그때 "그룹에 연결하면 그 안의 멤버 전체에 어떻게 트래픽을 전파할지"를 함께 설계해야 한다.
-2. Provisioned Concurrency 등 Lambda 고급 기능(2.6절), Fargate 퍼블릭 IPv4/임시 스토리지 초과분.
+2. Provisioned Concurrency 등 Lambda 고급 기능(2.6절).
+   - ~~Fargate 퍼블릭 IPv4/임시 스토리지 초과분~~ — 2026-12-15 구현 완료(2.4절 참고). vCPU/메모리와 같은 공식으로 반영됨.
    - ~~AZ 간 전송 요금~~ — 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer`, us-east-1)로 확인: 일반적인 EC2↔EC2/ELB AZ 간 전송은 현재 **$0.00/GB(무료)**라서 반영할 요금 자체가 없음(SKU `ZAABTWMCFZUXNRMA`/`22AJRQH2RDJKRGKF`, "regional data transfer - in/out/between EC2 Azs or using elastic IPs or ELB"). 예외로 **VPC 피어링(VPC Peering)**을 통해 AZ를 넘는 트래픽만 $0.01/GB(양방향)로 과금되는데, 이 캔버스엔 VPC 피어링 컴포넌트 자체가 아직 없어서(2026-12-15 확인, `COMPONENT_TYPES`에 없음) 지금은 해당 없음. → **나중에 AWS 컴포넌트를 더 추가할 때 VPC 피어링도 추가하게 되면, 그때 이 $0.01/GB 요금을 같이 넣는다.**
 3. 컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재(MULTIAZ-001/002는 "그룹에 포함됐는지"만 확인).
 4. `API_GATEWAY`/`ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. 이 타입들의 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.

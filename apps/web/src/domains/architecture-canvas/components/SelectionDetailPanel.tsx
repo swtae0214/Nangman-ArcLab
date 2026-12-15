@@ -40,6 +40,8 @@ interface SelectionDetailPanelProps {
       albAcceptPartialCost?: boolean;
       fargateVcpu?: number;
       fargateMemoryGb?: number;
+      fargatePublicIp?: boolean;
+      fargateEphemeralStorageGb?: number;
       natAvgPayloadKbPerCall?: number;
       lambdaMemoryMb?: number;
       lambdaAvgDurationMs?: number;

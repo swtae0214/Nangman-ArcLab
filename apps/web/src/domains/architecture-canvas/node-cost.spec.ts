@@ -124,7 +124,7 @@ describe("summarizeArchitectureCost — 1단계(A1): Aurora/DocumentDB/Redshift/
 });
 
 describe("summarizeArchitectureCost — 2단계: FARGATE", () => {
-  it("vCPU·메모리를 고르면 vCPU-시간/GB-시간 두 구성요소로 계산되고, 퍼블릭 IPv4·임시 스토리지 미반영 안내가 붙는다", () => {
+  it("vCPU·메모리를 고르면 vCPU-시간/GB-시간 두 구성요소로 계산된다(퍼블릭 IPv4·임시 스토리지 미사용 시)", () => {
     const summary = summarizeArchitectureCost(
       [node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2, instanceCount: 2 })],
       PRESETS,
@@ -135,7 +135,34 @@ describe("summarizeArchitectureCost — 2단계: FARGATE", () => {
     expect(line.components).toHaveLength(2);
     expect(line.components!.map((component) => component.label)).toEqual(["vCPU-시간", "GB-시간"]);
     expect(line.monthlyCostUsd).toBeCloseTo(line.components!.reduce((sum, component) => sum + component.subtotalUsd, 0), 5);
-    expect(line.excludedItemsNote).toContain("퍼블릭 IPv4");
+  });
+
+  it("퍼블릭 IPv4를 켜면 요금 구성요소가 추가된다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2, instanceCount: 2, fargatePublicIp: true })],
+      PRESETS,
+    );
+    const line = summary.lines[0]!;
+    expect(line.components!.map((component) => component.label)).toContain("퍼블릭 IPv4");
+    expect(line.monthlyCostUsd).toBeCloseTo(line.components!.reduce((sum, component) => sum + component.subtotalUsd, 0), 5);
+  });
+
+  it("임시 스토리지를 20GB 초과로 설정하면 초과분 요금 구성요소가 추가된다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2, instanceCount: 2, fargateEphemeralStorageGb: 30 })],
+      PRESETS,
+    );
+    const line = summary.lines[0]!;
+    expect(line.components!.map((component) => component.label)).toContain("임시 스토리지 초과분");
+  });
+
+  it("임시 스토리지를 20GB 이하로 설정하면 무료라서 추가 구성요소가 없다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2, instanceCount: 2, fargateEphemeralStorageGb: 20 })],
+      PRESETS,
+    );
+    const line = summary.lines[0]!;
+    expect(line.components).toHaveLength(2);
   });
 
   it("vCPU나 메모리를 아직 안 골랐으면 needs-input이다", () => {

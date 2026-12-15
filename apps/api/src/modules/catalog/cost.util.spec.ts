@@ -93,6 +93,32 @@ describe('estimateMonthlyCostUsd', () => {
       expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
     });
 
+    it('퍼블릭 IPv4를 켜면 합계가 더 커진다', () => {
+      const withoutIp: ArchitectureGraph = {
+        nodes: [node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2 })],
+        edges: [],
+      };
+      const withIp: ArchitectureGraph = {
+        nodes: [node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2, fargatePublicIp: true })],
+        edges: [],
+      };
+
+      expect(estimateMonthlyCostUsd(withIp, [])).toBeGreaterThan(estimateMonthlyCostUsd(withoutIp, []));
+    });
+
+    it('임시 스토리지를 20GB 초과로 설정하면 합계가 더 커진다', () => {
+      const withoutOverage: ArchitectureGraph = {
+        nodes: [node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2 })],
+        edges: [],
+      };
+      const withOverage: ArchitectureGraph = {
+        nodes: [node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2, fargateEphemeralStorageGb: 30 })],
+        edges: [],
+      };
+
+      expect(estimateMonthlyCostUsd(withOverage, [])).toBeGreaterThan(estimateMonthlyCostUsd(withoutOverage, []));
+    });
+
     it('ECS(과금 대상 아님)와 FARGATE가 같이 있어도 FARGATE 비용만 더한다(이중계산 방지)', () => {
       const fargateOnly: ArchitectureGraph = {
         nodes: [node('fg', 'FARGATE', { fargateVcpu: 1, fargateMemoryGb: 2 })],

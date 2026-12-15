@@ -2,7 +2,13 @@
 
 import { formatMonthlyCostUsd, normalizeInstanceCount } from "../node-cost";
 import type { SelectedElementInfo } from "../types";
-import { computeFargateCost, FARGATE_VALID_VCPU_OPTIONS, getFargateMemoryOptionsGb } from "../usage-based-cost";
+import {
+  computeFargateCost,
+  FARGATE_EPHEMERAL_STORAGE_FREE_GB,
+  FARGATE_EPHEMERAL_STORAGE_MAX_GB,
+  FARGATE_VALID_VCPU_OPTIONS,
+  getFargateMemoryOptionsGb,
+} from "../usage-based-cost";
 
 /**
  * 2단계: FARGATE 전용 인스펙터 — 프리셋 카탈로그가 아니라 AWS가 허용하는 vCPU/메모리 고정 조합
@@ -16,14 +22,22 @@ export function FargateInspectorSection({
   onUpdateCapacitySettings,
 }: {
   elementInfo: SelectedElementInfo;
-  onUpdateUsageBasedCostSettings: (nodeId: string, patch: { fargateVcpu?: number; fargateMemoryGb?: number }) => void;
+  onUpdateUsageBasedCostSettings: (
+    nodeId: string,
+    patch: { fargateVcpu?: number; fargateMemoryGb?: number; fargatePublicIp?: boolean; fargateEphemeralStorageGb?: number },
+  ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
 }) {
   const vcpu = elementInfo.fargateVcpu;
   const memoryOptions = vcpu !== undefined ? getFargateMemoryOptionsGb(vcpu) : [];
   const memoryGb = elementInfo.fargateMemoryGb;
   const taskCount = normalizeInstanceCount(elementInfo.instanceCount);
-  const cost = vcpu !== undefined && memoryGb !== undefined ? computeFargateCost({ vcpu, memoryGb, taskCount }) : null;
+  const hasPublicIp = elementInfo.fargatePublicIp ?? false;
+  const ephemeralStorageGb = elementInfo.fargateEphemeralStorageGb ?? FARGATE_EPHEMERAL_STORAGE_FREE_GB;
+  const cost =
+    vcpu !== undefined && memoryGb !== undefined
+      ? computeFargateCost({ vcpu, memoryGb, taskCount, hasPublicIp, ephemeralStorageGb })
+      : null;
 
   return (
     <div>
@@ -83,6 +97,34 @@ export function FargateInspectorSection({
           />
         </label>
 
+        <label className="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
+          퍼블릭 IPv4
+          <input
+            type="checkbox"
+            checked={hasPublicIp}
+            onChange={(event) => onUpdateUsageBasedCostSettings(elementInfo.id, { fargatePublicIp: event.target.checked })}
+            className="h-4 w-4 rounded border-gray-300 dark:border-gray-600"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
+          임시 스토리지(GB)
+          <input
+            type="number"
+            min={FARGATE_EPHEMERAL_STORAGE_FREE_GB}
+            max={FARGATE_EPHEMERAL_STORAGE_MAX_GB}
+            step={1}
+            value={ephemeralStorageGb}
+            onChange={(event) =>
+              onUpdateUsageBasedCostSettings(elementInfo.id, { fargateEphemeralStorageGb: Number(event.target.value) })
+            }
+            className="w-20 rounded border border-gray-300 px-2 py-1 text-right text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          />
+        </label>
+        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+          기본 {FARGATE_EPHEMERAL_STORAGE_FREE_GB}GB까지 무료, 최대 {FARGATE_EPHEMERAL_STORAGE_MAX_GB}GB까지 설정할 수 있어요.
+        </p>
+
         {!cost ? (
           <p className="text-[11px] text-gray-400 dark:text-gray-500">vCPU와 메모리를 고르면 비용을 계산할 수 있어요.</p>
         ) : (
@@ -95,13 +137,22 @@ export function FargateInspectorSection({
               <span>GB-시간</span>
               <span>${formatMonthlyCostUsd(cost.memoryMonthlyCostUsd)}</span>
             </div>
+            {cost.publicIpMonthlyCostUsd > 0 && (
+              <div className="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                <span>퍼블릭 IPv4</span>
+                <span>${formatMonthlyCostUsd(cost.publicIpMonthlyCostUsd)}</span>
+              </div>
+            )}
+            {cost.ephemeralStorageMonthlyCostUsd > 0 && (
+              <div className="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                <span>임시 스토리지 초과분</span>
+                <span>${formatMonthlyCostUsd(cost.ephemeralStorageMonthlyCostUsd)}</span>
+              </div>
+            )}
             <div className="mt-1 flex items-center justify-between border-t border-gray-100 pt-1 font-semibold text-gray-800 dark:border-gray-800 dark:text-gray-100">
               <span>월 예상 비용({taskCount}개 태스크)</span>
               <span>${formatMonthlyCostUsd(cost.monthlyCostUsd)}</span>
             </div>
-            <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-              퍼블릭 IPv4·임시 스토리지(ephemeral storage) 요금은 반영되지 않았어요.
-            </p>
           </div>
         )}
       </div>

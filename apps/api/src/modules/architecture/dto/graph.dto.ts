@@ -94,6 +94,15 @@ export class NodeDataDto {
   @IsNumber()
   fargateMemoryGb?: number;
 
+  // 4단계: FARGATE 전용 — 퍼블릭 IPv4 사용 여부 / 태스크당 임시 스토리지(GB).
+  @IsOptional()
+  @IsBoolean()
+  fargatePublicIp?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  fargateEphemeralStorageGb?: number;
+
   // 3단계: NAT_GATEWAY 전용 — 호출(요청+응답 합계) 1건당 평균 처리 바이트(KB).
   @IsOptional()
   @IsNumber()

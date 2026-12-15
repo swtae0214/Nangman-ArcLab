@@ -122,6 +122,8 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       vcpu: node.data.fargateVcpu,
       memoryGb: node.data.fargateMemoryGb,
       taskCount: normalizeInstanceCount(node.data.instanceCount),
+      hasPublicIp: node.data.fargatePublicIp,
+      ephemeralStorageGb: node.data.fargateEphemeralStorageGb,
     }).monthlyCostUsd;
   }
 

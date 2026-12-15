@@ -307,31 +307,64 @@ export function computeNatGatewayCost(input: NatGatewayCostInput): NatGatewayCos
   };
 }
 
+/**
+ * 4단계: 퍼블릭 IPv4 — AWS Price List Bulk API에서 직접 확인(2026-12-15, us-east-1,
+ * servicecode "AmazonVPC", SKU "4GQUNXTFWVSGPUZK", usagetype "USE1-PublicIPv4:InUseAddress",
+ * "Hourly charge for In-use Public IPv4 Addresses"). AWS 공식 가격 페이지(https://aws.amazon.com/vpc/pricing/)로
+ * 교차 확인: 무료 제공량이 전혀 없고(첫 번째 IP부터 과금), in-use·idle 요금이 같다. ECS(Fargate
+ * 포함)가 "VPC 안에 퍼블릭 IPv4를 만드는 서비스" 목록에 명시돼 있다.
+ */
+export const FARGATE_PUBLIC_IPV4_HOURLY_USD = 0.005;
+
+/**
+ * 4단계: 임시 스토리지(ephemeral storage) — AWS Price List Bulk API에서 직접 확인(2026-12-15,
+ * us-east-1, servicecode "AmazonECS", SKU "7KPDPTDSCT4J3Z64", usagetype
+ * "USE1-Fargate-EphemeralStorage-GB-Hours"). AWS 공식 Fargate 가격 페이지의 초당 단가
+ * ($0.0000000308/GB/초 × 3600초 ≈ $0.00011088)와 교차 확인(반올림 차이 0.1% 수준). 기본
+ * 20GB까지 무료, 최대 200GB까지 설정 가능(출처: AWS ECS 개발자 가이드 "fargate-task-storage").
+ * 출처: https://aws.amazon.com/fargate/pricing/ , https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-storage.html
+ */
+export const FARGATE_EPHEMERAL_STORAGE_GB_HOURLY_USD = 0.000111;
+export const FARGATE_EPHEMERAL_STORAGE_FREE_GB = 20;
+export const FARGATE_EPHEMERAL_STORAGE_MAX_GB = 200;
+
 export interface FargateCostInput {
   vcpu: number;
   memoryGb: number;
   /** 이 설정으로 동시에 떠 있는 태스크 수. 기본값 1. */
   taskCount: number;
+  /** 4단계: 이 태스크에 퍼블릭 IPv4를 붙였는지. 퍼블릭/프라이빗 서브넷 중 어디 쓰는지 추측할 수 없어서 명시적으로 받는다 — 기본값 false(미사용, 요금 없음). */
+  hasPublicIp?: boolean;
+  /** 4단계: 태스크당 임시 스토리지(GB, 20~200) — 비워두면 AWS 기본값(20GB, 무료)으로 계산한다. */
+  ephemeralStorageGb?: number;
 }
 
 export interface FargateCostResult {
   vcpuMonthlyCostUsd: number;
   memoryMonthlyCostUsd: number;
+  publicIpMonthlyCostUsd: number;
+  ephemeralStorageMonthlyCostUsd: number;
   monthlyCostUsd: number;
 }
 
-/**
- * 퍼블릭 IPv4(태스크당 시간당 $0.005, 2024-02부터 유료)와 임시 스토리지(ephemeral storage, 기본
- * 20GB까지 무료)는 반영하지 않는다 — 호출하는 쪽(node-cost.ts)이 이 사실을 excludedItemsNote로
- * 화면에 고정 문구로 보여줘야 한다.
- */
 export function computeFargateCost(input: FargateCostInput): FargateCostResult {
   const vcpuMonthlyCostUsd = input.vcpu * FARGATE_VCPU_HOURLY_USD * FARGATE_HOURS_PER_MONTH * input.taskCount;
   const memoryMonthlyCostUsd = input.memoryGb * FARGATE_GB_HOURLY_USD * FARGATE_HOURS_PER_MONTH * input.taskCount;
+  const publicIpMonthlyCostUsd = input.hasPublicIp
+    ? FARGATE_PUBLIC_IPV4_HOURLY_USD * FARGATE_HOURS_PER_MONTH * input.taskCount
+    : 0;
+  const ephemeralStorageGb = input.ephemeralStorageGb ?? FARGATE_EPHEMERAL_STORAGE_FREE_GB;
+  const billableEphemeralStorageGb = Math.max(0, ephemeralStorageGb - FARGATE_EPHEMERAL_STORAGE_FREE_GB);
+  const ephemeralStorageMonthlyCostUsd =
+    billableEphemeralStorageGb * FARGATE_EPHEMERAL_STORAGE_GB_HOURLY_USD * FARGATE_HOURS_PER_MONTH * input.taskCount;
+
   return {
     vcpuMonthlyCostUsd: Math.round(vcpuMonthlyCostUsd * 100) / 100,
     memoryMonthlyCostUsd: Math.round(memoryMonthlyCostUsd * 100) / 100,
-    monthlyCostUsd: Math.round((vcpuMonthlyCostUsd + memoryMonthlyCostUsd) * 100) / 100,
+    publicIpMonthlyCostUsd: Math.round(publicIpMonthlyCostUsd * 100) / 100,
+    ephemeralStorageMonthlyCostUsd: Math.round(ephemeralStorageMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd:
+      Math.round((vcpuMonthlyCostUsd + memoryMonthlyCostUsd + publicIpMonthlyCostUsd + ephemeralStorageMonthlyCostUsd) * 100) / 100,
   };
 }
 
