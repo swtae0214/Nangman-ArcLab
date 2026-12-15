@@ -67,7 +67,7 @@ const FEATURES = [
     step: "02",
     label: "STATIC CHECK",
     title: "정적 검증",
-    description: "SPOF와 이중화 누락을 5가지 규칙으로 바로 찾아서, 문제가 있는 요소를 캔버스에 표시해요.",
+    description: "SPOF와 이중화 누락을 14가지 규칙으로 바로 찾아서, 문제가 있는 요소를 캔버스에 표시해요.",
   },
   {
     step: "03",

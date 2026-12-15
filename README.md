@@ -10,7 +10,7 @@
 ## 핵심 기능
 
 - **아키텍처 캔버스** — [React Flow](https://reactflow.dev/) 기반 드래그앤드롭 에디터. LB/웹 서버/DB Primary·Replica/캐시/CDN 등 AWS 공식 아이콘 컴포넌트를 배치·연결하고, Auto Scaling Group / Multi-AZ / Multi-Region 그룹으로 묶을 수 있습니다.
-- **정적 검증 엔진** — AWS Well-Architected Framework의 안정성(Reliability)·성능(Performance)·보안(Security) 세 축을 근거로 한 12개 규칙을 그래프에 대해 실행하고, 위반 컴포넌트를 캔버스에 빨간 테두리로 표시합니다.
+- **정적 검증 엔진** — AWS Well-Architected Framework의 안정성(Reliability)·성능(Performance)·보안(Security) 세 축을 근거로 한 14개 규칙을 그래프에 대해 실행하고, 위반 컴포넌트를 캔버스에 빨간 테두리로 표시합니다.
 - **IAM 권한 거버넌스** — IAM 역할이 S3/DynamoDB/SQS 같은 AWS API 리소스에 실제로 접근 권한이 있는지 모델링하고, 권한이 없으면 "트래픽 흐름 보기"에서 해당 경로를 빨간 점선(✕)으로 끊어서 보여줍니다.
 - **시뮬레이션 엔진** — 그래프를 Jackson Network로 보고 각 노드를 M/M/c(Erlang C) 큐로 계산해, 평상시/장애 주입 시의 종단 지연시간·처리량과 추정 가용성(%)을 산출합니다. 실행 이력은 최근 20개까지 자동 보관되고, 여러 개를 골라 개별 삭제(6초 되돌리기 가능)하거나 2개를 골라 비교 팝업을 띄울 수 있습니다.
 - **공유 & Export** — 읽기 전용 공유 링크 발급, 캔버스를 PNG/PDF로 내보내기.

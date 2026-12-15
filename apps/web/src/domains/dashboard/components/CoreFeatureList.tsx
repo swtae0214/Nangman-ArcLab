@@ -7,7 +7,7 @@ const CORE_FEATURES = [
   {
     number: 2,
     title: "정적 검증 엔진",
-    description: "Well-Architected Reliability Pillar 기반 5개 규칙으로 SPOF·이중화 누락을 즉시 확인합니다.",
+    description: "Well-Architected Reliability Pillar 기반 14개 규칙으로 SPOF·이중화 누락을 즉시 확인합니다.",
   },
   {
     number: 3,
