@@ -1,4 +1,5 @@
 import { ASG_CAPABLE_COMPUTE_TYPES, type ArchitectureGraph } from '@nangman/shared-types';
+import { evaluateAzDiversity } from './az-diversity.util.js';
 import { evaluateGroupRedundancy } from './group-redundancy.util.js';
 import type { RuleEvaluation } from './rule.types.js';
 
@@ -21,4 +22,13 @@ import type { RuleEvaluation } from './rule.types.js';
  */
 export function evaluateAsgRule(graph: ArchitectureGraph): RuleEvaluation {
   return evaluateGroupRedundancy(graph, 'ASG-001', ASG_CAPABLE_COMPUTE_TYPES, 'AUTO_SCALING_GROUP');
+}
+
+/**
+ * ASG-002: ASG 안의 멤버들이 실제로 서로 다른 AZ 박스(AVAILABILITY_ZONE)에 나뉘어 배치돼 있는가.
+ * ASG-001은 "개수가 충분한가"만 보고, 이 규칙은 "그 개수가 실제로 분산 배치됐는가"를 본다 —
+ * az-diversity.util.ts 참고.
+ */
+export function evaluateAsgAzDiversityRule(graph: ArchitectureGraph): RuleEvaluation {
+  return evaluateAzDiversity(graph, 'ASG-002', ASG_CAPABLE_COMPUTE_TYPES, 'AUTO_SCALING_GROUP');
 }

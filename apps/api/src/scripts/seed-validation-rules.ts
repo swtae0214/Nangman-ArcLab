@@ -37,6 +37,15 @@ const VALIDATION_RULES = [
     category: 'RELIABILITY',
   },
   {
+    code: 'ASG-002',
+    name: 'Auto Scaling Group의 AZ 분산 배치 여부',
+    description:
+      'Auto Scaling Group 안의 웹 서버/ECS/Elastic Beanstalk가 서로 다른 가용 영역(Availability Zone) 박스에 나뉘어 배치되어 있는지 확인합니다. AZ 박스를 그리지 않았거나 모두 같은 AZ 박스 안에 있으면 분산이 증명되지 않은 것으로 봅니다.',
+    defaultSeverity: 'WARNING',
+    sourceCitation: 'AWS Well-Architected Framework Reliability Pillar REL 10',
+    category: 'RELIABILITY',
+  },
+  {
     code: 'DB-002',
     name: '읽기 확장을 위한 DB Replica 존재 여부',
     description: 'DB Primary/Aurora/DocumentDB만 있고 읽기 확장용 복제본이 없으면 읽기 트래픽을 분산할 수 없습니다.',
@@ -60,6 +69,15 @@ const VALIDATION_RULES = [
     description: 'Fargate 컨테이너가 ECS 서비스로 묶여 있고, 그 안에 최소 2개 이상 배치되어 있는지 확인합니다.',
     defaultSeverity: 'WARNING',
     sourceCitation: 'AWS Well-Architected Framework Reliability Pillar REL 7',
+    category: 'RELIABILITY',
+  },
+  {
+    code: 'FARGATE-002',
+    name: 'ECS 서비스의 AZ 분산 배치 여부',
+    description:
+      'ECS 서비스 안의 Fargate 태스크가 서로 다른 가용 영역(Availability Zone) 박스에 나뉘어 배치되어 있는지 확인합니다. AZ 박스를 그리지 않았거나 모두 같은 AZ 박스 안에 있으면 분산이 증명되지 않은 것으로 봅니다.',
+    defaultSeverity: 'WARNING',
+    sourceCitation: 'AWS Well-Architected Framework Reliability Pillar REL 10',
     category: 'RELIABILITY',
   },
   {

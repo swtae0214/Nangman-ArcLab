@@ -1,6 +1,6 @@
 import type { ArchitectureGraph } from '@nangman/shared-types';
 import { describe, expect, it } from 'vitest';
-import { evaluateFargateRule } from './fargate.rule.js';
+import { evaluateFargateAzDiversityRule, evaluateFargateRule } from './fargate.rule.js';
 
 function graph(nodes: ArchitectureGraph['nodes']): ArchitectureGraph {
   return { nodes, edges: [] };
@@ -72,5 +72,13 @@ describe('evaluateFargateRule', () => {
     // instanceCount 없는 노드 1개뿐이라 유효 개수는 1 — 2 미만이라 여전히 위반이다.
     expect(result.passed).toBe(false);
     expect(result.detail.nodeIds).toEqual(['fg1']);
+  });
+});
+
+/** FARGATE-002는 az-diversity.util.spec.ts에서 로직을 상세히 검증한다 — 여기서는 올바른 타입/그룹으로 연결됐는지만 확인한다. */
+describe('evaluateFargateAzDiversityRule', () => {
+  it('ruleCode가 FARGATE-002다', () => {
+    const result = evaluateFargateAzDiversityRule(graph([{ id: 'fg1', type: 'FARGATE', position: { x: 0, y: 0 }, data: { label: 'FG' } }]));
+    expect(result.ruleCode).toBe('FARGATE-002');
   });
 });

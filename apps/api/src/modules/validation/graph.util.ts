@@ -1,4 +1,4 @@
-import type { ArchitectureGraph, GraphNode } from '@nangman/shared-types';
+import type { ArchitectureGraph, ComponentType, GraphNode } from '@nangman/shared-types';
 
 export type Adjacency = Map<string, Set<string>>;
 
@@ -140,4 +140,25 @@ export function findAncestorTypes(node: GraphNode, nodesById: Map<string, GraphN
   }
 
   return types;
+}
+
+/**
+ * node의 parentId를 따라 올라가며 만나는 가장 가까운 type 조상의 id를 찾는다 (순환 참조 방지
+ * 포함). findAncestorTypes와 달리 "어떤 타입을 거쳤는지"가 아니라 "구체적으로 어느 박스인지"가
+ * 필요할 때 쓴다 — 예: AZ-002 계열 규칙이 "같은 AZ 박스 안인지 다른 AZ 박스 안인지"를 라벨이 아니라
+ * 노드 id로 구분할 때(AVAILABILITY_ZONE 라벨은 자유 텍스트라 이름이 같아도 다른 박스일 수 있다).
+ */
+export function findNearestAncestorOfType(node: GraphNode, nodesById: Map<string, GraphNode>, type: ComponentType): string | undefined {
+  const seen = new Set<string>([node.id]);
+  let current: GraphNode | undefined = node;
+
+  while (current?.parentId && !seen.has(current.parentId)) {
+    seen.add(current.parentId);
+    const parent: GraphNode | undefined = nodesById.get(current.parentId);
+    if (!parent) break;
+    if (parent.type === type) return parent.id;
+    current = parent;
+  }
+
+  return undefined;
 }

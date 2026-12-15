@@ -3,9 +3,9 @@ import { Injectable } from '@nestjs/common';
 import type { ValidationRuleModel } from '../../generated/prisma/models.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { evaluateAppRunnerRule } from './rules/app-runner.rule.js';
-import { evaluateAsgRule } from './rules/asg.rule.js';
+import { evaluateAsgAzDiversityRule, evaluateAsgRule } from './rules/asg.rule.js';
 import { evaluateDbReplicaRule } from './rules/db-replica.rule.js';
-import { evaluateFargateRule } from './rules/fargate.rule.js';
+import { evaluateFargateAzDiversityRule, evaluateFargateRule } from './rules/fargate.rule.js';
 import { evaluateCacheMultiAzRule, evaluateDbMultiAzRule } from './rules/multi-az.rule.js';
 import { evaluateNatGatewayRule } from './rules/nat-gateway.rule.js';
 import { evaluateKmsEncryptionRule } from './rules/kms-encryption.rule.js';
@@ -21,9 +21,11 @@ const RULE_EVALUATORS: Array<(graph: ArchitectureGraph) => RuleEvaluation> = [
   evaluateDbMultiAzRule,
   evaluateCacheMultiAzRule,
   evaluateAsgRule,
+  evaluateAsgAzDiversityRule,
   evaluateDbReplicaRule,
   evaluateNatGatewayRule,
   evaluateFargateRule,
+  evaluateFargateAzDiversityRule,
   evaluateAppRunnerRule,
   evaluateQueueBacklogRule,
   evaluatePublicSubnetExposureRule,

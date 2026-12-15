@@ -1,4 +1,5 @@
 import type { ArchitectureGraph } from '@nangman/shared-types';
+import { evaluateAzDiversity } from './az-diversity.util.js';
 import { evaluateGroupRedundancy } from './group-redundancy.util.js';
 import type { RuleEvaluation } from './rule.types.js';
 
@@ -18,4 +19,13 @@ import type { RuleEvaluation } from './rule.types.js';
  */
 export function evaluateFargateRule(graph: ArchitectureGraph): RuleEvaluation {
   return evaluateGroupRedundancy(graph, 'FARGATE-001', ['FARGATE'], 'ECS_SERVICE');
+}
+
+/**
+ * FARGATE-002: ECS 서비스 안의 Fargate 태스크들이 실제로 서로 다른 AZ 박스(AVAILABILITY_ZONE)에
+ * 나뉘어 배치돼 있는가. FARGATE-001은 "개수가 충분한가"만 보고, 이 규칙은 "그 개수가 실제로 분산
+ * 배치됐는가"를 본다 — az-diversity.util.ts 참고.
+ */
+export function evaluateFargateAzDiversityRule(graph: ArchitectureGraph): RuleEvaluation {
+  return evaluateAzDiversity(graph, 'FARGATE-002', ['FARGATE'], 'ECS_SERVICE');
 }

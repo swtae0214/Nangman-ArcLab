@@ -157,5 +157,5 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
    - ~~Lambda Provisioned Concurrency·512MB 초과 임시 스토리지~~ — 2026-12-15 구현 완료(2.6절 참고).
    - ~~Fargate 퍼블릭 IPv4/임시 스토리지 초과분~~ — 2026-12-15 구현 완료(2.4절 참고). vCPU/메모리와 같은 공식으로 반영됨.
    - ~~AZ 간 전송 요금~~ — 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer`, us-east-1)로 확인: 일반적인 EC2↔EC2/ELB AZ 간 전송은 현재 **$0.00/GB(무료)**라서 반영할 요금 자체가 없음(SKU `ZAABTWMCFZUXNRMA`/`22AJRQH2RDJKRGKF`, "regional data transfer - in/out/between EC2 Azs or using elastic IPs or ELB"). 예외로 **VPC 피어링(VPC Peering)**을 통해 AZ를 넘는 트래픽만 $0.01/GB(양방향)로 과금되는데, 이 캔버스엔 VPC 피어링 컴포넌트 자체가 아직 없어서(2026-12-15 확인, `COMPONENT_TYPES`에 없음) 지금은 해당 없음. → **나중에 AWS 컴포넌트를 더 추가할 때 VPC 피어링도 추가하게 되면, 그때 이 $0.01/GB 요금을 같이 넣는다.**
-3. 컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재(MULTIAZ-001/002는 "그룹에 포함됐는지"만 확인).
+3. ~~컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재~~ — 2026-12-16 구현 완료. ASG-001/FARGATE-001(기존 규칙)은 "이중화 그룹의 유효 개수가 2 이상인가"만 보고 물리적 위치는 안 봐서, `ASG-002`/`FARGATE-002`를 새로 추가해 "그 멤버들이 실제로 서로 다른 Availability Zone 박스에 배치돼 있는가"를 별도로 판정한다. AZ 박스를 안 그렸거나 멤버가 전부 같은 AZ 박스 안에 있으면 WARNING으로 표시(의도적 단일 AZ도 동일하게 경고 — 판단은 사용자에게 맡김). App Runner는 서비스당 박스 하나로만 표현되는 완전관리형 구조라 애초에 "박스를 여러 AZ에 나눠 그릴" 방법이 없어 대상에서 제외.
 4. `API_GATEWAY`/`ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. 이 타입들의 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.
