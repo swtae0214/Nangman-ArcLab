@@ -145,6 +145,7 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 ## 6. 백로그 (의도적으로 미착수, 합의된 항목)
 
 1. (미래 기능, 지금은 해당 없음) 그룹/서브넷 박스(VPC/Subnet/AZ 등) 자체를 엣지의 출발점·도착점으로 연결하는 기능 — 2026-12-15 확인: `GroupNode.tsx`/`LogicalGroupNode.tsx`는 React Flow `Handle`이 없어서 지금 UI에서는 그룹 박스 자체에 선을 연결하는 게 애초에 불가능하다(리프 노드끼리 연결은 정상 동작하고, `computeNodeRps`도 `parentId`와 무관하게 리프 단위로 이미 잘 전파됨 — 지금 당장 고칠 버그 없음). 나중에 그룹 박스에 연결 핸들을 추가하는 기능을 만들게 되면, 그때 "그룹에 연결하면 그 안의 멤버 전체에 어떻게 트래픽을 전파할지"를 함께 설계해야 한다.
-2. Provisioned Concurrency 등 Lambda 고급 기능(2.6절), AZ 간 전송 요금, Fargate 퍼블릭 IPv4/임시 스토리지 초과분.
+2. Provisioned Concurrency 등 Lambda 고급 기능(2.6절), Fargate 퍼블릭 IPv4/임시 스토리지 초과분.
+   - ~~AZ 간 전송 요금~~ — 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer`, us-east-1)로 확인: 일반적인 EC2↔EC2/ELB AZ 간 전송은 현재 **$0.00/GB(무료)**라서 반영할 요금 자체가 없음(SKU `ZAABTWMCFZUXNRMA`/`22AJRQH2RDJKRGKF`, "regional data transfer - in/out/between EC2 Azs or using elastic IPs or ELB"). 예외로 **VPC 피어링(VPC Peering)**을 통해 AZ를 넘는 트래픽만 $0.01/GB(양방향)로 과금되는데, 이 캔버스엔 VPC 피어링 컴포넌트 자체가 아직 없어서(2026-12-15 확인, `COMPONENT_TYPES`에 없음) 지금은 해당 없음. → **나중에 AWS 컴포넌트를 더 추가할 때 VPC 피어링도 추가하게 되면, 그때 이 $0.01/GB 요금을 같이 넣는다.**
 3. 컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재(MULTIAZ-001/002는 "그룹에 포함됐는지"만 확인).
 4. `API_GATEWAY`/`ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. 이 타입들의 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.
