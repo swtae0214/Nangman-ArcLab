@@ -24,9 +24,9 @@ import {
 /**
  * 4단계: apps/web(node-cost.ts)과 같은 대상 타입 — CDN 없이 사용자에게 직접 응답하는 경로에만
  * 인터넷 아웃바운드 전송 요금을 더한다. 자세한 이유는 node-cost.ts의 같은 이름 상수 주석 참고.
- * 5단계: API_GATEWAY 기본 비용 계산이 생기면서 egress 대상에도 추가했다.
+ * 5단계: API_GATEWAY, 6단계: ECS(EC2 launch type) 기본 비용 계산이 생기면서 egress 대상에도 추가했다.
  */
-const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>(['LOAD_BALANCER', 'WEB_SERVER', 'FARGATE', 'LAMBDA', 'API_GATEWAY']);
+const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>(['LOAD_BALANCER', 'WEB_SERVER', 'FARGATE', 'LAMBDA', 'API_GATEWAY', 'ECS']);
 
 /**
  * 2단계: 과금 대상 목록을 packages/shared-types/component-tiers.ts에서 가져온다 — 전에는 이 목록을

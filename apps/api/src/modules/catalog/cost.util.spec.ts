@@ -220,6 +220,36 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('6단계: ECS(EC2 launch type)', () => {
+    it('WEB_SERVER와 같은 방식으로 프리셋 단가 × 인스턴스 수를 더한다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('ecs', 'ECS', { presetCode: 'ecs-ec2-t3-medium', instanceCount: 2 })],
+        edges: [],
+      };
+      const presets = [preset({ code: 'ecs-ec2-t3-medium', componentType: 'ECS', monthlyCostUsd: 20 })];
+
+      expect(estimateMonthlyCostUsd(graph, presets)).toBe(40);
+    });
+
+    it('프리셋을 아직 안 골랐으면 합계에서 제외한다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('ecs', 'ECS')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('USER와 바로 연결되면(CDN 없음) 인터넷 아웃바운드 전송 요금이 추가로 붙는다', () => {
+      const presets = [preset({ code: 'ecs-ec2-t3-medium', componentType: 'ECS', monthlyCostUsd: 20 })];
+      const withoutUser: ArchitectureGraph = {
+        nodes: [node('ecs', 'ECS', { presetCode: 'ecs-ec2-t3-medium' })],
+        edges: [],
+      };
+      const withUser: ArchitectureGraph = {
+        nodes: [node('user', 'USER', { entryAvgRps: 100 }), node('ecs', 'ECS', { presetCode: 'ecs-ec2-t3-medium' })],
+        edges: [{ id: 'e1', source: 'user', target: 'ecs' }],
+      };
+      expect(estimateMonthlyCostUsd(withUser, presets)).toBeGreaterThan(estimateMonthlyCostUsd(withoutUser, presets));
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.

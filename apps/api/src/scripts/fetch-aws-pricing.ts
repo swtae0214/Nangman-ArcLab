@@ -47,6 +47,27 @@ const PRICING_TARGETS: PresetPricingTarget[] = [
     instanceType: 'c5.xlarge',
     attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
   },
+  // 6단계: ECS(EC2 launch type) 프리셋 — WEB_SERVER와 같은 instanceType을 쓰므로 같은 필터 조건을
+  // 그대로 재사용한다(extractHourlyPrices는 instanceType 단위로 가격을 모아서, 같은 instanceType을
+  // 쓰는 여러 프리셋에 한 번에 채운다 — RDS Primary/Replica와 같은 방식).
+  {
+    presetCode: 'ecs-ec2-t3-medium',
+    service: 'AmazonEC2',
+    instanceType: 't3.medium',
+    attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
+  },
+  {
+    presetCode: 'ecs-ec2-m5-large',
+    service: 'AmazonEC2',
+    instanceType: 'm5.large',
+    attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
+  },
+  {
+    presetCode: 'ecs-ec2-c5-xlarge',
+    service: 'AmazonEC2',
+    instanceType: 'c5.xlarge',
+    attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
+  },
   // RDS는 Primary/Replica 둘 다 같은 인스턴스 클래스를 쓰니, DB 엔진은 가장 흔한 MySQL 기준으로
   // 하나만 가져와서 두 프리셋에 같이 쓴다. Single-AZ 요금이다 — Multi-AZ 묶기는 우리 쪽에서 레플리카를
   // 별도 인스턴스로 이미 표현하고 있어서(복제 화살표), AWS의 "Multi-AZ RDS" 기능 요금과는 별개다.

@@ -731,6 +731,8 @@ export const COMPONENT_META: Record<ComponentType, ComponentMeta> = {
   },
   // 12단계: 컴퓨트 계층(시뮬레이션) + ASG-001(이중화) 계산 대상으로 추가 — EC2 launch type
   // 기준으로, 밑에 진짜 EC2 Auto Scaling Group(ASG capacity provider)이 있다고 본다.
+  // 6단계: 그래서 비용도 WEB_SERVER와 같은 EC2 인스턴스 프리셋 기반으로 계산한다(node-cost.ts의
+  // PRESET_SELECTABLE_TYPES 참고) — ECS 컨트롤 플레인 자체는 무료, 이 노드가 곧 그 EC2 인스턴스다.
   ECS: {
     type: "ECS",
     label: "ECS (컨테이너)",

@@ -10,6 +10,12 @@ const COMPONENT_PRESETS = [
   { code: 'ec2-t3-medium', componentType: 'WEB_SERVER', displayName: 'EC2 t3.medium (2 vCPU)', serviceRateRps: 150 },
   { code: 'ec2-m5-large', componentType: 'WEB_SERVER', displayName: 'EC2 m5.large (2 vCPU)', serviceRateRps: 300 },
   { code: 'ec2-c5-xlarge', componentType: 'WEB_SERVER', displayName: 'EC2 c5.xlarge (4 vCPU)', serviceRateRps: 600 },
+  // 6단계: ECS는 EC2 launch type(컨테이너를 호스팅하는 EC2 인스턴스)이라, WEB_SERVER와 완전히
+  // 같은 EC2 인스턴스 타입·가격을 코드만 구분해서 그대로 재사용한다(fetch-aws-pricing.ts도 같은
+  // instanceType으로 가격을 채운다).
+  { code: 'ecs-ec2-t3-medium', componentType: 'ECS', displayName: 'EC2 t3.medium (2 vCPU)', serviceRateRps: 150 },
+  { code: 'ecs-ec2-m5-large', componentType: 'ECS', displayName: 'EC2 m5.large (2 vCPU)', serviceRateRps: 300 },
+  { code: 'ecs-ec2-c5-xlarge', componentType: 'ECS', displayName: 'EC2 c5.xlarge (4 vCPU)', serviceRateRps: 600 },
   { code: 'rds-primary-db-t3-medium', componentType: 'DB_PRIMARY', displayName: 'RDS db.t3.medium', serviceRateRps: 80 },
   { code: 'rds-primary-db-m5-large', componentType: 'DB_PRIMARY', displayName: 'RDS db.m5.large', serviceRateRps: 200 },
   { code: 'rds-replica-db-t3-medium', componentType: 'DB_REPLICA', displayName: 'RDS Read Replica db.t3.medium', serviceRateRps: 80 },

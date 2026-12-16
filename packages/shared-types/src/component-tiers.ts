@@ -46,6 +46,10 @@ export const DATA_COMPONENT_TYPES: ComponentType[] = [
  * 타입. apps/web의 node-cost.ts와 apps/api의 cost.util.ts가 각자 이 목록을 하드코딩해서 따로
  * 들고 있다가, 1단계에서 Aurora 등 A1 타입을 추가할 때 apps/web만 갱신하고 apps/api(시뮬레이션/
  * What-if가 쓰는 비용 추정)는 빠뜨린 적이 있다(2단계에서 발견) — 이제 한 곳에서만 관리한다.
+ * 6단계: ECS(EC2 launch type) 추가 — component-meta.ts 주석대로 이 노드는 "밑에 진짜 EC2 Auto
+ * Scaling Group이 있다"는 뜻이라, WEB_SERVER와 완전히 같은 EC2 인스턴스 프리셋/가격을 그대로
+ * 재사용한다(ECS 컨트롤 플레인 자체는 AWS가 과금하지 않는다 — Fargate launch type은 FARGATE
+ * 노드가 이미 별도로 사용량 기반 계산을 한다).
  */
 export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
   "WEB_SERVER",
@@ -58,6 +62,7 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
   "DOCUMENT_DB_REPLICA",
   "REDSHIFT",
   "OPENSEARCH",
+  "ECS",
 ];
 
 /**

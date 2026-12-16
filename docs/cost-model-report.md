@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway 비용 계산 구현 반영)
+작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type) 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -17,7 +17,7 @@
 ## 2. 타입별 계산 방식
 
 ### 2.1 프리셋 기반 타입 (가장 단순한 방식)
-`WEB_SERVER`, `DB_PRIMARY`, `DB_REPLICA`, `CACHE`, `AURORA`, `AURORA_REPLICA`, `DOCUMENT_DB`, `DOCUMENT_DB_REPLICA`, `REDSHIFT`, `OPENSEARCH`
+`WEB_SERVER`, `DB_PRIMARY`, `DB_REPLICA`, `CACHE`, `AURORA`, `AURORA_REPLICA`, `DOCUMENT_DB`, `DOCUMENT_DB_REPLICA`, `REDSHIFT`, `OPENSEARCH`, `ECS`(6단계 추가)
 
 ```
 월 비용 = 프리셋 단가(월) × 인스턴스 수
@@ -26,6 +26,7 @@
 - 프리셋 단가는 AWS Price List Bulk API에서 받아온 인스턴스 시간당 요금 × 730시간으로 미리 계산돼 카탈로그에 저장돼 있다.
 - Aurora/DocumentDB/Redshift/OpenSearch(1단계 A1 그룹)는 **스토리지·IOPS·백업·서버리스 모드 요금을 반영하지 않음** — 인스턴스 시간당 요금만 포함된다는 문구를 항상 같이 보여준다.
 - 프리셋을 아직 안 골랐거나 그 프리셋에 가격 데이터가 없으면 계산에서 제외(= 하한값 처리).
+- **ECS(6단계, 2026-12-16 추가)**: 이 캔버스에서 `ECS` 노드는 "EC2 launch type"을 뜻한다(`component-meta.ts` 주석대로, 그 밑에 실제 EC2 Auto Scaling Group이 있다고 본다) — ECS 컨트롤 플레인 자체는 AWS가 과금하지 않고, 과금은 그 노드가 곧 나타내는 EC2 인스턴스에서 일어난다. 그래서 새 가격 조사 없이 `WEB_SERVER`와 완전히 같은 EC2 인스턴스 타입·가격(코드만 `ecs-ec2-*`로 구분)을 그대로 재사용한다. Fargate launch type은 이미 별도로 사용량 기반 계산을 하는 `FARGATE` 노드가 맡고, `ECS_SERVICE`(논리적 그룹)는 여전히 과금 대상이 아니다.
 
 ### 2.2 ALB (LOAD_BALANCER) — 사용량 기반
 ```
@@ -98,7 +99,7 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 월 비용 = 구간별 단가 테이블 적용(처음 10TB $0.09 → 다음 40TB $0.085 → 다음 100TB $0.07 → 150TB 초과 $0.05)
 ```
 - **"CDN 없이 사용자에게 직접 응답하는 경로"에만 적용** — USER(입구) 노드에서 바로 이어지는(1홉) 노드 중 CDN이 아닌 것만 대상이다. CDN이 1홉이면 CloudFront 자체 전송 요금에 이미 포함되므로 이 요금을 또 더하지 않고, CDN 뒤(2홉 이상)의 노드도 응답이 사용자에게 직접 가지 않으므로 대상이 아니다.
-- 대상 타입: `LOAD_BALANCER`(ALB), `WEB_SERVER`(EC2), `FARGATE`, `LAMBDA`, `API_GATEWAY`(2026-12-16 추가) — 지금 기본 비용 계산이 있는 컴퓨트 타입 중 USER와 바로 연결될 수 있는 것만 넣었다. `ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`는 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번엔 제외했다(6절 백로그).
+- 대상 타입: `LOAD_BALANCER`(ALB), `WEB_SERVER`(EC2), `FARGATE`, `LAMBDA`, `API_GATEWAY`, `ECS`(2026-12-16 추가, EC2 launch type) — 지금 기본 비용 계산이 있는 컴퓨트 타입 중 USER와 바로 연결될 수 있는 것만 넣었다. `APP_RUNNER`/`ELASTIC_BEANSTALK`는 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번엔 제외했다(6절 백로그).
 - 프리티어(월 100GB)는 CDN(1TB)·Lambda(100만 요청/40만 GB-초)와 달리 **EC2/RDS/S3 등 계정 전체의 인터넷 아웃바운드를 합산해서 공유하는 전역 풀**이다 — 그래서 같은 방식(`isPartial: true` + 행 바로 아래 안내문)으로 하한값 처리하되, 문구는 "프리티어(월 100GB, 계정 전체 공유) 반영됨"으로 CDN/Lambda와 구분해서 보여준다.
 - 평균 응답 크기는 CDN/ALB가 쓰는 것과 같은 USER 입구 노드의 전역 가정(기본값 2.6KB)을 그대로 쓴다.
 - 이미 기본 비용이 계산된 라인에만 추가 구성요소로 붙인다 — 기본 비용조차 못 구한 라인(`needs-input` 등)에는 붙이지 않는다.
@@ -172,4 +173,5 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
    - ~~Fargate 퍼블릭 IPv4/임시 스토리지 초과분~~ — 2026-12-15 구현 완료(2.4절 참고). vCPU/메모리와 같은 공식으로 반영됨.
    - ~~AZ 간 전송 요금~~ — 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer`, us-east-1)로 확인: 일반적인 EC2↔EC2/ELB AZ 간 전송은 현재 **$0.00/GB(무료)**라서 반영할 요금 자체가 없음(SKU `ZAABTWMCFZUXNRMA`/`22AJRQH2RDJKRGKF`, "regional data transfer - in/out/between EC2 Azs or using elastic IPs or ELB"). 예외로 **VPC 피어링(VPC Peering)**을 통해 AZ를 넘는 트래픽만 $0.01/GB(양방향)로 과금되는데, 이 캔버스엔 VPC 피어링 컴포넌트 자체가 아직 없어서(2026-12-15 확인, `COMPONENT_TYPES`에 없음) 지금은 해당 없음. → **나중에 AWS 컴포넌트를 더 추가할 때 VPC 피어링도 추가하게 되면, 그때 이 $0.01/GB 요금을 같이 넣는다.**
 3. ~~컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재~~ — 2026-12-16 구현 완료. ASG-001/FARGATE-001(기존 규칙)은 "이중화 그룹의 유효 개수가 2 이상인가"만 보고 물리적 위치는 안 봐서, `ASG-002`/`FARGATE-002`를 새로 추가해 "그 멤버들이 실제로 서로 다른 Availability Zone 박스에 배치돼 있는가"를 별도로 판정한다. AZ 박스를 안 그렸거나 멤버가 전부 같은 AZ 박스 안에 있으면 WARNING으로 표시(의도적 단일 AZ도 동일하게 경고 — 판단은 사용자에게 맡김). App Runner는 서비스당 박스 하나로만 표현되는 완전관리형 구조라 애초에 "박스를 여러 AZ에 나눠 그릴" 방법이 없어 대상에서 제외.
-4. `ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. `API_GATEWAY`는 2026-12-16 기본 비용 계산과 함께 전송 요금도 반영 완료(2.7절·2.8절 참고). 나머지 타입들은 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.
+4. `APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. `API_GATEWAY`/`ECS`는 2026-12-16 기본 비용 계산과 함께 전송 요금도 반영 완료(2.7절 참고). 나머지 타입들은 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.
+5. ~~ECS(컨테이너 노드)의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료. 이 캔버스의 `ECS` 노드는 "EC2 launch type"을 뜻해서(2.1절 참고), 새 가격 조사 없이 `WEB_SERVER`와 같은 EC2 인스턴스 프리셋·가격을 그대로 재사용했다. `APP_RUNNER`/`ELASTIC_BEANSTALK`는 여전히 기본 비용 계산이 없다(각자 다른 과금 모델이라 별도 설계가 필요 — 범위 밖, 다음 순서).

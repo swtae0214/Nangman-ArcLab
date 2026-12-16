@@ -170,20 +170,20 @@ describe("summarizeArchitectureCost — 2단계: FARGATE", () => {
     expect(summary.lines[0]!.unresolvedReason).toBe("needs-input");
   });
 
-  it("ECS(costFree)와 FARGATE가 같이 있어도 이중계산되지 않는다 — 총합은 FARGATE 비용만큼만 늘어난다", () => {
+  it("ECS_SERVICE(costFree, 논리적 그룹)와 FARGATE가 같이 있어도 이중계산되지 않는다 — 총합은 FARGATE 비용만큼만 늘어난다", () => {
     const fargateOnly = summarizeArchitectureCost(
       [node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2 })],
       PRESETS,
     );
-    const ecsPlusFargate = summarizeArchitectureCost(
-      [node("ecs1", "ECS"), node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2 })],
+    const svcPlusFargate = summarizeArchitectureCost(
+      [node("svc1", "ECS_SERVICE"), node("fg1", "FARGATE", { label: "Fargate", fargateVcpu: 1, fargateMemoryGb: 2 })],
       PRESETS,
     );
 
-    expect(ecsPlusFargate.totalMonthlyCostUsd).toBe(fargateOnly.totalMonthlyCostUsd);
-    const ecsLine = ecsPlusFargate.lines.find((line) => line.nodeId === "ecs1")!;
-    expect(ecsLine.costFree).toBe(true);
-    expect(ecsLine.monthlyCostUsd).toBeUndefined();
+    expect(svcPlusFargate.totalMonthlyCostUsd).toBe(fargateOnly.totalMonthlyCostUsd);
+    const svcLine = svcPlusFargate.lines.find((line) => line.nodeId === "svc1")!;
+    expect(svcLine.costFree).toBe(true);
+    expect(svcLine.monthlyCostUsd).toBeUndefined();
   });
 });
 
@@ -202,11 +202,10 @@ describe("summarizeArchitectureCost — 0단계: costFree 분류", () => {
     expect(vpcLine.monthlyCostUsd).toBeUndefined();
   });
 
-  it("ECS는 costFree지만 전용 안내 문구(하위 컴퓨트에서 계산)를 받는다", () => {
-    const summary = summarizeArchitectureCost([node("ecs1", "ECS")], PRESETS);
-    const ecsLine = summary.lines[0]!;
-    expect(ecsLine.costFree).toBe(true);
-    expect(ecsLine.costFreeNote).toContain("하위 컴퓨트");
+  it("ECS_SERVICE(논리적 그룹)는 costFree다", () => {
+    const summary = summarizeArchitectureCost([node("svc1", "ECS_SERVICE")], PRESETS);
+    const svcLine = summary.lines[0]!;
+    expect(svcLine.costFree).toBe(true);
   });
 });
 
@@ -410,6 +409,35 @@ describe("summarizeArchitectureCost — 5단계: API_GATEWAY", () => {
   });
 });
 
+describe("summarizeArchitectureCost — 6단계: ECS(EC2 launch type)", () => {
+  const ECS_PRESETS: ComponentPresetCatalogItem[] = [
+    ...PRESETS,
+    {
+      code: "ecs-ec2-t3-medium",
+      componentType: "ECS",
+      displayName: "EC2 t3.medium",
+      serviceRateRps: 150,
+      monthlyCostUsd: 30,
+      sourceNote: "",
+    },
+  ];
+
+  it("WEB_SERVER와 같은 방식으로 프리셋 단가 × 인스턴스 수를 계산한다", () => {
+    const nodes = [node("ecs1", "ECS", { label: "ECS", presetCode: "ecs-ec2-t3-medium", instanceCount: 2 })];
+    const summary = summarizeArchitectureCost(nodes, ECS_PRESETS);
+
+    expect(summary.totalMonthlyCostUsd).toBe(60);
+    expect(summary.lines[0]!.components).toEqual([{ label: "인스턴스-시간", quantity: 2, unitCostUsd: 30, subtotalUsd: 60 }]);
+    expect(summary.lines[0]!.costFree).toBeUndefined();
+  });
+
+  it("프리셋을 아직 안 골랐으면 needs-preset으로 표시된다", () => {
+    const summary = summarizeArchitectureCost([node("ecs1", "ECS")], ECS_PRESETS);
+    expect(summary.lines[0]!.unresolvedReason).toBe("needs-preset");
+    expect(summary.lines[0]!.monthlyCostUsd).toBeUndefined();
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(DYNAMODB)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "DYNAMODB")], PRESETS);
@@ -461,6 +489,22 @@ describe("summarizeArchitectureCost — 4단계: 인터넷 데이터 전송(아�
     const edges = [edge("e1", "user1", "gw1")];
     const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["gw1", 100]]), edges);
     const line = summary.lines.find((l) => l.nodeId === "gw1")!;
+
+    expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
+  });
+
+  it("6단계: USER와 바로 연결된 ECS도 인터넷 아웃바운드 전송 요금이 추가 구성요소로 붙는다", () => {
+    const ecsPresets: ComponentPresetCatalogItem[] = [
+      ...PRESETS,
+      { code: "ecs-ec2-t3-medium", componentType: "ECS", displayName: "EC2 t3.medium", monthlyCostUsd: 30, sourceNote: "" },
+    ];
+    const nodes = [
+      node("user1", "USER", { label: "User", entryAvgRps: 100 }),
+      node("ecs1", "ECS", { label: "ECS", presetCode: "ecs-ec2-t3-medium" }),
+    ];
+    const edges = [edge("e1", "user1", "ecs1")];
+    const summary = summarizeArchitectureCost(nodes, ecsPresets, new Map([["ecs1", 100]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "ecs1")!;
 
     expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
   });
