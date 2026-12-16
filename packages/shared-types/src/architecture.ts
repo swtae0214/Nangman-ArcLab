@@ -305,6 +305,12 @@ export interface GraphNode {
      * 비워두면 기본값으로 계산한다(usage-based-cost.ts의 DEFAULT_SQS_REQUESTS_PER_MESSAGE 참고).
      */
     sqsRequestsPerMessage?: number;
+    /**
+     * 11단계: WAF 전용 — 이 Web ACL에 등록된 과금 대상 규칙 수(커스텀 규칙 + 관리형 규칙 그룹
+     * 합계, 각각 규칙 1개로 과금). 비워두면 기본값(1개)으로 계산한다(usage-based-cost.ts의
+     * DEFAULT_WAF_RULE_COUNT 참고).
+     */
+    wafRuleCount?: number;
   };
 }
 

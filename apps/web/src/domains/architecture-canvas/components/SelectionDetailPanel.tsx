@@ -21,6 +21,7 @@ import { NatGatewayInspectorSection } from "./NatGatewayInspectorSection";
 import { QueueInspectorSection } from "./QueueInspectorSection";
 import { S3InspectorSection } from "./S3InspectorSection";
 import { SqsInspectorSection } from "./SqsInspectorSection";
+import { WafInspectorSection } from "./WafInspectorSection";
 import { WhatIfRemovePanel } from "./WhatIfRemovePanel";
 
 interface SelectionDetailPanelProps {
@@ -65,6 +66,7 @@ interface SelectionDetailPanelProps {
       s3StorageGb?: number;
       sqsQueueType?: "STANDARD" | "FIFO";
       sqsRequestsPerMessage?: number;
+      wafRuleCount?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -498,6 +500,10 @@ export function SelectionDetailPanel({
 
       {elementInfo.type === "SQS" && (
         <SqsInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
+      )}
+
+      {elementInfo.type === "WAF" && (
+        <WafInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
       )}
 
       <IamInspectorSection elementInfo={elementInfo} onUpdateIamBlockedTargets={onUpdateIamBlockedTargets} onFocusNodes={onFocusNodes} />

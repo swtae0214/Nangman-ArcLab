@@ -81,7 +81,9 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
  * 추가했다. 10단계: S3(usage-based: 스토리지 클래스별 저장료 + 요청료 — Standard/Standard-IA/
  * Glacier 3개 클래스만, Glacier 검색 요금은 범위 밖), SQS(usage-based: 요청당 과금, 메시지당
  * 요청 배수 적용), SNS(usage-based: 발행 요청 + 구독자별 전달 요금, SQS/Lambda 구독은 무료)를
- * 추가했다.
+ * 추가했다. 11단계: Route 53(usage-based: 호스팅 영역 1개 고정 + 표준 쿼리 요금만, 라우팅 정책별
+ * 쿼리 요금 차이는 범위 밖), WAF(usage-based: Web ACL 고정 요금 + 규칙 수 직접 입력 + 요청 처리
+ * 요금), Global Accelerator(고정 시간당 요금만 — 리전 쌍별 데이터 전송 프리미엄은 범위 밖)를 추가했다.
  */
 export const COST_RELEVANT_TYPES: ComponentType[] = [
   ...PRESET_SELECTABLE_TYPES,
@@ -96,6 +98,9 @@ export const COST_RELEVANT_TYPES: ComponentType[] = [
   "S3",
   "SQS",
   "SNS",
+  "ROUTE53",
+  "WAF",
+  "GLOBAL_ACCELERATOR",
 ];
 
 /**

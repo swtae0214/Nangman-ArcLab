@@ -999,3 +999,133 @@ export function computeSnsCost(input: SnsCostInput): SnsCostResult {
     monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
   };
 }
+
+// ── Route 53 ─────────────────────────────────────────────────────────────
+
+/**
+ * 11단계: Route 53 비용은 "호스팅 영역(Hosted Zone) 월 고정 요금" + "DNS 쿼리 요금" 두 축이다.
+ * 성우 결정(2026-12-16): 이 캔버스는 보통 도메인을 하나만 그리므로 "노드 1개 = 호스팅 영역 1개
+ * 고정"으로 단순화한다(영역 개수 직접 입력 필드는 TODO — docs/cost-model-report.md 백로그 참고).
+ * 쿼리 요금도 라우팅 정책(지연 시간 기반/지리적/가중치)에 따라 단가가 다르지만, 이번엔 "표준 쿼리"
+ * 요금만 반영한다(라우팅 정책 선택 필드도 같은 이유로 TODO).
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, aws-other 리전 — Route 53 호스팅
+ * 영역/쿼리 요금은 리전이 없는 전역 상품이라 us-east-1이 아니라 aws-other 파일에 있다, servicecode
+ * "AmazonRoute53"): 호스팅 영역(SKU "KVPGEJE88UW8S779", usagetype "HostedZone") 첫 25개까지
+ * 영역당 월 $0.50, 그 이상은 영역당 월 $0.10(이 프로젝트는 영역 1개 고정이라 항상 첫 구간 단가만
+ * 쓴다). 표준 쿼리(SKU "JHRA6QBEDT9FZVT5", usagetype "DNS-Queries") 월 10억 건까지 100만 건당
+ * $0.40, 그 이상은 100만 건당 $0.20. 무료 제공량 없음(가격표에 명시된 상시 무료 제공량이 없다).
+ * 출처: https://aws.amazon.com/route53/pricing/
+ */
+const ROUTE53_HOSTED_ZONE_MONTHLY_USD = 0.5;
+const ROUTE53_QUERY_TIER_THRESHOLD = 1_000_000_000;
+const ROUTE53_QUERY_PER_MILLION_USD_TIER1 = 0.4;
+const ROUTE53_QUERY_PER_MILLION_USD_TIER2 = 0.2;
+
+export interface Route53CostInput {
+  /** 이 호스팅 영역으로 들어오는 표준 DNS 쿼리 RPS. */
+  queryRps: number;
+}
+
+export interface Route53CostResult {
+  monthlyQueries: number;
+  queryMonthlyCostUsd: number;
+  hostedZoneMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeRoute53Cost(input: Route53CostInput): Route53CostResult {
+  const monthlyQueries = input.queryRps * SECONDS_PER_MONTH;
+  const tier1Queries = Math.min(monthlyQueries, ROUTE53_QUERY_TIER_THRESHOLD);
+  const tier2Queries = Math.max(0, monthlyQueries - ROUTE53_QUERY_TIER_THRESHOLD);
+  const queryMonthlyCostUsd =
+    (tier1Queries / 1_000_000) * ROUTE53_QUERY_PER_MILLION_USD_TIER1 + (tier2Queries / 1_000_000) * ROUTE53_QUERY_PER_MILLION_USD_TIER2;
+
+  const hostedZoneMonthlyCostUsd = ROUTE53_HOSTED_ZONE_MONTHLY_USD;
+  const monthlyCostUsd = queryMonthlyCostUsd + hostedZoneMonthlyCostUsd;
+
+  return {
+    monthlyQueries: Math.round(monthlyQueries * 100) / 100,
+    queryMonthlyCostUsd: Math.round(queryMonthlyCostUsd * 100) / 100,
+    hostedZoneMonthlyCostUsd: Math.round(hostedZoneMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}
+
+// ── WAF (Web Application Firewall) ──────────────────────────────────────
+
+/**
+ * 11단계: WAF 비용은 "Web ACL 월 고정 요금" + "규칙(Rule) 개수 × 규칙당 월 요금" + "요청 처리 요금"
+ * 세 축이다. 규칙 개수는 DynamoDB 아이템 크기/App Runner 동시성과 같은 패턴으로 사용자가 직접
+ * 입력하는 필드로 두고 기본값을 제공한다(성우 결정, 2026-12-16) — 커스텀 규칙과 관리형 규칙
+ * 그룹(각각 1개로 과금)을 합친 "과금 대상 규칙 수"로 본다.
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode "awswaf",
+ * 현재 WAFv2 API 기준): Web ACL(SKU "KF2QAJUBXF7XNYSM", usagetype "USE1-WebACLV2") 월 $5.00.
+ * 규칙(SKU "JGH3VFMTQFNJUV5W", usagetype "USE1-RuleV2") 규칙당 월 $1.00. 요청 처리(SKU
+ * "3T4KMURJGZDP3439", usagetype "USE1-RequestV2-Tier0") 100만 건당 $0.60. 무료 제공량 없음.
+ * 출처: https://aws.amazon.com/waf/pricing/
+ */
+export const DEFAULT_WAF_RULE_COUNT = 1;
+
+const WAF_WEB_ACL_MONTHLY_USD = 5;
+const WAF_RULE_MONTHLY_USD = 1;
+const WAF_REQUEST_PER_MILLION_USD = 0.6;
+
+export interface WafCostInput {
+  /** 이 Web ACL이 검사하는 요청 RPS. */
+  rps: number;
+  ruleCount: number;
+}
+
+export interface WafCostResult {
+  webAclMonthlyCostUsd: number;
+  ruleMonthlyCostUsd: number;
+  monthlyRequests: number;
+  requestMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeWafCost(input: WafCostInput): WafCostResult {
+  const webAclMonthlyCostUsd = WAF_WEB_ACL_MONTHLY_USD;
+  const ruleMonthlyCostUsd = Math.max(0, input.ruleCount) * WAF_RULE_MONTHLY_USD;
+
+  const monthlyRequests = input.rps * SECONDS_PER_MONTH;
+  const requestMonthlyCostUsd = (monthlyRequests / 1_000_000) * WAF_REQUEST_PER_MILLION_USD;
+
+  const monthlyCostUsd = webAclMonthlyCostUsd + ruleMonthlyCostUsd + requestMonthlyCostUsd;
+
+  return {
+    webAclMonthlyCostUsd: Math.round(webAclMonthlyCostUsd * 100) / 100,
+    ruleMonthlyCostUsd: Math.round(ruleMonthlyCostUsd * 100) / 100,
+    monthlyRequests: Math.round(monthlyRequests * 100) / 100,
+    requestMonthlyCostUsd: Math.round(requestMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}
+
+// ── Global Accelerator ──────────────────────────────────────────────────
+
+/**
+ * 11단계: Global Accelerator 비용은 원래 "액셀러레이터 시간당 고정 요금" + "리전 쌍(출발지→도착지)별
+ * 데이터 전송 프리미엄(GB당, 쌍마다 단가가 다름)" 두 축인데, 이 프로젝트는 "단일 리전" 단순화 전제라
+ * 리전 쌍 개념 자체를 모델링하지 않는다 — 성우 결정(2026-12-16): 고정 요금만 반영하고, 데이터 전송
+ * 프리미엄은 범위 밖으로 제외하며 그 사실을 excludedItemsNote로 항상 표시한다.
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, aws-other 리전 — 전역 상품, servicecode
+ * "AWSGlobalAccelerator"): 고정 요금(SKU "CCPK7CE8AERPKWBM", usagetype
+ * "Global-Accelerator-fixed-fee") 시간당 $0.025. 데이터 전송 프리미엄은 리전 쌍마다 수십~수백 개의
+ * 별도 SKU(예: "NA-EU-OUT-Bytes-Internet")로 나뉘어 있어 이번 범위에서 제외한다.
+ * 출처: https://aws.amazon.com/global-accelerator/pricing/
+ */
+const GLOBAL_ACCELERATOR_HOURLY_USD = 0.025;
+const GLOBAL_ACCELERATOR_HOURS_PER_MONTH = 730;
+
+export interface GlobalAcceleratorCostResult {
+  monthlyCostUsd: number;
+}
+
+export function computeGlobalAcceleratorCost(): GlobalAcceleratorCostResult {
+  const monthlyCostUsd = GLOBAL_ACCELERATOR_HOURLY_USD * GLOBAL_ACCELERATOR_HOURS_PER_MONTH;
+  return { monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100 };
+}

@@ -10,11 +10,14 @@ import {
   computeFargateCost,
   computeInternetEgressCost,
   computeLambdaCost,
+  computeGlobalAcceleratorCost,
   computeNatGatewayCost,
   computeNodeRps,
+  computeRoute53Cost,
   computeS3Cost,
   computeSnsCost,
   computeSqsCost,
+  computeWafCost,
   countSnsHttpSubscribers,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_API_GATEWAY_TYPE,
@@ -32,6 +35,7 @@ import {
   DEFAULT_S3_STORAGE_CLASS,
   DEFAULT_SQS_QUEUE_TYPE,
   DEFAULT_SQS_REQUESTS_PER_MESSAGE,
+  DEFAULT_WAF_RULE_COUNT,
   normalizeInstanceCount,
   PRESET_SELECTABLE_TYPES as PRESET_SELECTABLE_TYPES_LIST,
 } from '@nangman/shared-types';
@@ -200,6 +204,28 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       const publishRps = rpsByNodeId.get(node.id) ?? 0;
       const httpSubscriberCount = countSnsHttpSubscribers(node.id, graph.nodes, graph.edges);
       total += computeSnsCost({ publishRps, httpSubscriberCount }).monthlyCostUsd;
+      continue;
+    }
+
+    // 11단계: Route 53도 호스팅 영역 월 고정 요금이 있어서 쿼리 RPS가 없어도 0으로 보고 계속 계산한다.
+    if (node.type === 'ROUTE53') {
+      const queryRps = rpsByNodeId.get(node.id) ?? 0;
+      total += computeRoute53Cost({ queryRps }).monthlyCostUsd;
+      continue;
+    }
+
+    // 11단계: WAF도 Web ACL 월 고정 요금 + 규칙 요금이 있어서 요청 RPS가 없어도 0으로 보고 계속 계산한다.
+    if (node.type === 'WAF') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      const ruleCount = node.data.wafRuleCount ?? DEFAULT_WAF_RULE_COUNT;
+      total += computeWafCost({ rps, ruleCount }).monthlyCostUsd;
+      continue;
+    }
+
+    // 11단계: Global Accelerator는 트래픽과 무관한 순수 시간당 고정 요금만 반영한다(데이터 전송
+    // 프리미엄은 범위 밖).
+    if (node.type === 'GLOBAL_ACCELERATOR') {
+      total += computeGlobalAcceleratorCost().monthlyCostUsd;
       continue;
     }
 

@@ -655,6 +655,52 @@ describe("summarizeArchitectureCost — 10단계: SNS", () => {
   });
 });
 
+describe("summarizeArchitectureCost — 11단계: Route 53", () => {
+  it("쿼리 트래픽이 없어도 호스팅 영역 고정 요금($0.50)은 반영되고 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("r53-1", "ROUTE53")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBeCloseTo(0.5, 2);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("쿼리 트래픽이 있으면 쿼리 요금이 고정 요금 위에 추가된다", () => {
+    const summary = summarizeArchitectureCost([node("r53-1", "ROUTE53")], PRESETS, new Map([["r53-1", 1000]]));
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd!).toBeGreaterThan(0.5);
+    expect(line.isPartial).toBeFalsy();
+  });
+});
+
+describe("summarizeArchitectureCost — 11단계: WAF", () => {
+  it("요청 트래픽이 없어도 Web ACL + 규칙(기본값 1개) 고정 요금($6)은 반영되고 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("waf-1", "WAF")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBeCloseTo(6, 2);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("규칙 수를 직접 입력하면 규칙 요금이 그만큼 늘어난다", () => {
+    const summary = summarizeArchitectureCost([node("waf-1", "WAF", { label: "ACL", wafRuleCount: 5 })], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBeCloseTo(10, 2);
+  });
+
+  it("요청 트래픽이 있으면 요청 처리 요금이 고정 요금 위에 추가된다", () => {
+    const summary = summarizeArchitectureCost([node("waf-1", "WAF")], PRESETS, new Map([["waf-1", 1000]]));
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd!).toBeGreaterThan(6);
+  });
+});
+
+describe("summarizeArchitectureCost — 11단계: Global Accelerator", () => {
+  it("트래픽과 무관하게 항상 같은 시간당 고정 요금($18.25)만 반영되고 isPartial이 꺼져 있다", () => {
+    const summary = summarizeArchitectureCost([node("ga-1", "GLOBAL_ACCELERATOR")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBeCloseTo(18.25, 2);
+    expect(line.isPartial).toBeFalsy();
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(EVENTBRIDGE)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "EVENTBRIDGE")], PRESETS);

@@ -92,6 +92,8 @@ export interface FlowNodeData extends Record<string, unknown> {
   sqsQueueType?: "STANDARD" | "FIFO";
   /** 10단계: SQS 전용 — 메시지 1건당 평균 API 요청 수. 비워두면 기본값(3건)으로 계산한다. */
   sqsRequestsPerMessage?: number;
+  /** 11단계: WAF 전용 — 과금 대상 규칙 수. 비워두면 기본값(1개)으로 계산한다. */
+  wafRuleCount?: number;
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -208,6 +210,8 @@ export interface SelectedElementInfo {
   sqsQueueType?: "STANDARD" | "FIFO";
   /** 10단계: SQS 노드일 때만 값이 있다 — 메시지 1건당 평균 API 요청 수. */
   sqsRequestsPerMessage?: number;
+  /** 11단계: WAF 노드일 때만 값이 있다 — 과금 대상 규칙 수. */
+  wafRuleCount?: number;
   /**
    * 15단계: 컴퓨트 노드일 때만 값이 있다 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로
    * 호출하는 대상(S3/SQS 등) 각각이 그 역할에서 막혀 있는지. 디자인 검토 피드백: 권한의 주체는
@@ -282,6 +286,7 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         s3StorageGb: node.data.s3StorageGb,
         sqsQueueType: node.data.sqsQueueType,
         sqsRequestsPerMessage: node.data.sqsRequestsPerMessage,
+        wafRuleCount: node.data.wafRuleCount,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -368,6 +373,7 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.s3StorageGb != null ? { s3StorageGb: node.data.s3StorageGb } : {}),
       ...(node.data.sqsQueueType ? { sqsQueueType: node.data.sqsQueueType } : {}),
       ...(node.data.sqsRequestsPerMessage != null ? { sqsRequestsPerMessage: node.data.sqsRequestsPerMessage } : {}),
+      ...(node.data.wafRuleCount != null ? { wafRuleCount: node.data.wafRuleCount } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({

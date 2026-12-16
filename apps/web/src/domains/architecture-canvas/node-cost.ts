@@ -9,12 +9,15 @@ import {
   computeCdnCost,
   computeDynamoDbCost,
   computeFargateCost,
+  computeGlobalAcceleratorCost,
   computeInternetEgressCost,
   computeLambdaCost,
   computeNatGatewayCost,
+  computeRoute53Cost,
   computeS3Cost,
   computeSnsCost,
   computeSqsCost,
+  computeWafCost,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_API_GATEWAY_TYPE,
   DEFAULT_APP_RUNNER_MAX_CONCURRENCY,
@@ -31,6 +34,7 @@ import {
   DEFAULT_S3_STORAGE_CLASS,
   DEFAULT_SQS_QUEUE_TYPE,
   DEFAULT_SQS_REQUESTS_PER_MESSAGE,
+  DEFAULT_WAF_RULE_COUNT,
 } from "./usage-based-cost";
 
 export { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES };
@@ -638,6 +642,86 @@ function computeSnsOutcome(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[],
   };
 }
 
+const ROUTE53_EXCLUDED_ITEMS_NOTE =
+  "호스팅 영역 1개 고정(직접 입력 불가, TODO) · 라우팅 정책(지연 시간 기반/지리적/가중치)별 쿼리 요금 차이 미반영(표준 쿼리 요금만 적용) · 상태 확인(Health Check) 요금 미반영";
+
+/**
+ * 11단계: Route 53은 NAT Gateway와 같은 이유로 호스팅 영역 월 고정 요금이 항상 붙기 때문에,
+ * 들어오는 쿼리 RPS가 없어도(rps 0) "needs-input"으로 막지 않고 0으로 보고 계속 계산한다.
+ */
+function computeRoute53Outcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const queryRps = rpsByNodeId?.get(node.id) ?? 0;
+  const result = computeRoute53Cost({ queryRps });
+
+  const components: CostComponent[] = [
+    { label: "호스팅 영역", quantity: 1, unitCostUsd: result.hostedZoneMonthlyCostUsd, subtotalUsd: result.hostedZoneMonthlyCostUsd },
+    {
+      label: "표준 쿼리",
+      quantity: result.monthlyQueries,
+      unitCostUsd: result.monthlyQueries > 0 ? result.queryMonthlyCostUsd / result.monthlyQueries : 0,
+      subtotalUsd: result.queryMonthlyCostUsd,
+    },
+  ];
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote: ROUTE53_EXCLUDED_ITEMS_NOTE,
+    ...(queryRps === 0 ? { isPartial: true, partialNote: "트래픽 연결 없음: 쿼리 0건, 호스팅 영역 요금만 반영" } : {}),
+  };
+}
+
+const WAF_EXCLUDED_ITEMS_NOTE = "Bot Control·계정 사기 방지(Fraud Control)·CAPTCHA/Challenge 추가 요금 미반영";
+
+/**
+ * 11단계: WAF는 NAT Gateway와 같은 이유로 Web ACL 월 고정 요금(+ 규칙 요금)이 항상 붙기 때문에,
+ * 들어오는 요청 RPS가 없어도(rps 0) "needs-input"으로 막지 않고 0으로 보고 계속 계산한다.
+ */
+function computeWafOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const ruleCount = node.data.wafRuleCount ?? DEFAULT_WAF_RULE_COUNT;
+  const result = computeWafCost({ rps, ruleCount });
+
+  const components: CostComponent[] = [
+    { label: "Web ACL", quantity: 1, unitCostUsd: result.webAclMonthlyCostUsd, subtotalUsd: result.webAclMonthlyCostUsd },
+    { label: "규칙", quantity: ruleCount, unitCostUsd: ruleCount > 0 ? result.ruleMonthlyCostUsd / ruleCount : 0, subtotalUsd: result.ruleMonthlyCostUsd },
+    {
+      label: "요청 처리",
+      quantity: result.monthlyRequests,
+      unitCostUsd: result.monthlyRequests > 0 ? result.requestMonthlyCostUsd / result.monthlyRequests : 0,
+      subtotalUsd: result.requestMonthlyCostUsd,
+    },
+  ];
+
+  const excludedItemsNote = `규칙 ${ruleCount}개(직접 입력) · ${WAF_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(rps === 0 ? { isPartial: true, partialNote: "트래픽 연결 없음: 요청 0건, Web ACL·규칙 요금만 반영" } : {}),
+  };
+}
+
+const GLOBAL_ACCELERATOR_EXCLUDED_ITEMS_NOTE = "데이터 전송 프리미엄(리전 쌍별 GB당 요금) 미반영(고정 시간당 요금만 반영)";
+
+/**
+ * 11단계: Global Accelerator는 트래픽과 무관한 순수 시간당 고정 요금만 반영한다 — rps를 아예
+ * 보지 않는다(NAT Gateway의 "시간당 요금"과 비슷하지만, 데이터 처리량 비례 구성요소가 아예 없다).
+ */
+function computeGlobalAcceleratorOutcome(): CostOutcome {
+  const result = computeGlobalAcceleratorCost();
+  const components: CostComponent[] = [
+    { label: "액셀러레이터-시간", quantity: 1, unitCostUsd: result.monthlyCostUsd, subtotalUsd: result.monthlyCostUsd },
+  ];
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote: GLOBAL_ACCELERATOR_EXCLUDED_ITEMS_NOTE,
+  };
+}
+
 /**
  * 0단계: costFree 라인에 붙일 안내 문구. 6단계: ECS는 이제 WEB_SERVER와 같은 프리셋 기반 비용이
  * 계산돼서(PRESET_SELECTABLE_TYPES 참고) 더 이상 이 함수를 타지 않는다 — Fargate launch type은
@@ -712,6 +796,7 @@ export function summarizeArchitectureCost(
   let hasResolvedDynamoDbWithDefaults = false;
   let hasResolvedS3WithDefaults = false;
   let hasResolvedSqsWithDefaults = false;
+  let hasResolvedWafWithDefaults = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -783,6 +868,12 @@ export function summarizeArchitectureCost(
       outcome = computeSqsOutcome(node, rpsByNodeId);
     } else if (node.type === "SNS") {
       outcome = computeSnsOutcome(node, nodes, edges ?? [], rpsByNodeId);
+    } else if (node.type === "ROUTE53") {
+      outcome = computeRoute53Outcome(node, rpsByNodeId);
+    } else if (node.type === "WAF") {
+      outcome = computeWafOutcome(node, rpsByNodeId);
+    } else if (node.type === "GLOBAL_ACCELERATOR") {
+      outcome = computeGlobalAcceleratorOutcome();
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -838,6 +929,9 @@ export function summarizeArchitectureCost(
       }
       if (node.type === "SQS" && (node.data.sqsQueueType === undefined || node.data.sqsRequestsPerMessage === undefined)) {
         hasResolvedSqsWithDefaults = true;
+      }
+      if (node.type === "WAF" && node.data.wafRuleCount === undefined) {
+        hasResolvedWafWithDefaults = true;
       }
     } else {
       isLowerBound = true;
@@ -906,6 +1000,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "SQS",
       note: `큐 종류 ${DEFAULT_SQS_QUEUE_TYPE}·메시지당 요청 수 ${DEFAULT_SQS_REQUESTS_PER_MESSAGE}건 중 직접 지정하지 않은 값이 있어요(가정값)`,
+    });
+  }
+  if (hasResolvedWafWithDefaults) {
+    costAssumptions.push({
+      label: "WAF",
+      note: `규칙 수 ${DEFAULT_WAF_RULE_COUNT}개는 기본값(직접 지정 안 함)`,
     });
   }
 

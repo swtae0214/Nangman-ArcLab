@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand)·S3·SQS·SNS 비용 계산 구현 반영)
+작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand)·S3·SQS·SNS·Route 53·WAF·Global Accelerator 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -187,6 +187,36 @@ HTTP/HTTPS 전달 비용 = max(0, 월 발행 건수 × HTTP 구독자 수 − 10
 - 발행 무료 제공량(월 100만 건)·HTTP 전달 무료 제공량(월 10만 건) 둘 다 상시 혜택이라 반영한다.
 - 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonSNS` 서비스, SKU `QDX8G2WMY9NPXXPG`(발행, 월 100만 건 무료 이후 100만 건당 $0.50)/`5N4XS8YGXD4JGDTN`(HTTP/HTTPS 전달, 월 10만 건 무료 이후 10만 건당 $0.06=100만 건당 $0.60)/`RN6V7ZMAAKU36Y77`(SQS 전달, 요금 없음)/`CT2KS3UK2VVZNU7J`(Lambda 전달, 요금 없음)).
 
+### 2.14 Route 53 — 호스팅 영역 1개 고정 + 표준 쿼리, 사용량 기반(11단계, 가장 최근 추가)
+```
+월 쿼리 수 = 쿼리 RPS × 730시간 × 3600
+쿼리 비용 = min(월 쿼리 수, 10억) ÷ 1,000,000 × $0.40 + max(0, 월 쿼리 수 − 10억) ÷ 1,000,000 × $0.20
+월 비용 = 호스팅 영역 고정 요금($0.50) + 쿼리 비용
+```
+- **노드 1개 = 호스팅 영역 1개로 고정**(성우 결정, 2026-12-16) — 이 캔버스는 보통 도메인을 하나만 그리므로 영역 개수를 직접 입력하는 필드는 두지 않았다. 호스팅 영역이 여러 개인 경우를 위한 "영역 개수 직접 입력" 필드는 TODO(6절 백로그).
+- **표준 쿼리 요금만 반영**(성우 결정, 2026-12-16) — 지연 시간 기반(Latency-based)/지리적(Geo)/가중치(Weighted) 라우팅 정책 쿼리는 단가가 다른데, 이번엔 표준 쿼리 단가만 쓴다. 라우팅 정책을 직접 고르는 필드는 TODO(6절 백로그).
+- 상태 확인(Health Check) 요금은 범위 밖.
+- 트래픽이 없어도(쿼리 RPS 0) 호스팅 영역 고정 요금은 계속 붙으므로, NAT Gateway와 같은 방식으로 0으로 보고 계속 계산하며 isPartial로 표시한다.
+- 가격은 **aws-other 리전**(Route 53 호스팅 영역/쿼리 요금은 리전이 없는 전역 상품이라 us-east-1이 아니라 aws-other 파일에 있다) 기준, 2026-12-16 AWS Price List Bulk API(`AmazonRoute53` 서비스): 호스팅 영역(SKU `KVPGEJE88UW8S779`) 첫 25개까지 영역당 월 $0.50, 그 이상은 영역당 월 $0.10. 표준 쿼리(SKU `JHRA6QBEDT9FZVT5`) 월 10억 건까지 100만 건당 $0.40, 그 이상은 100만 건당 $0.20. 무료 제공량 없음.
+
+### 2.15 WAF — Web ACL + 규칙 수 직접 입력 + 요청 처리, 사용량 기반(11단계, 가장 최근 추가)
+```
+월 요청 수 = 요청 RPS × 730시간 × 3600
+월 비용 = Web ACL 고정 요금($5) + 규칙 수 × $1 + 월 요청 수 ÷ 1,000,000 × $0.60
+```
+- **규칙 수는 사용자가 직접 입력하는 필드**(기본값 1개 제공, 성우 결정, 2026-12-16) — DynamoDB 아이템 크기/App Runner 동시성과 같은 패턴. 커스텀 규칙과 관리형 규칙 그룹을 합친 "과금 대상 규칙 수"로 본다(관리형 규칙 그룹도 각각 규칙 1개로 과금된다).
+- Bot Control·계정 사기 방지(Fraud Control)·CAPTCHA/Challenge 추가 요금은 범위 밖.
+- 트래픽이 없어도(요청 RPS 0) Web ACL·규칙 고정 요금은 계속 붙으므로, NAT Gateway와 같은 방식으로 0으로 보고 계속 계산하며 isPartial로 표시한다.
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`awswaf` 서비스, 현재 WAFv2 API 기준): Web ACL(SKU `KF2QAJUBXF7XNYSM`) 월 $5.00, 규칙(SKU `JGH3VFMTQFNJUV5W`) 규칙당 월 $1.00, 요청 처리(SKU `3T4KMURJGZDP3439`) 100만 건당 $0.60. 무료 제공량 없음.
+
+### 2.16 Global Accelerator — 시간당 고정 요금만, 트래픽과 무관(11단계, 가장 최근 추가)
+```
+월 비용 = $0.025 × 730시간 = $18.25 (항상 고정)
+```
+- **데이터 전송 프리미엄(리전 쌍별 GB당 요금)은 범위 밖**(성우 결정, 2026-12-16) — 이 프로젝트는 "단일 리전" 단순화 전제라 리전 쌍(출발지→도착지) 개념 자체를 모델링하지 않는다. 고정 요금만 반영하고, 제외 사실을 excludedItemsNote로 항상 표시한다.
+- 트래픽(RPS)과 완전히 무관하다 — 연결이 없어도, 있어도 항상 같은 금액이다.
+- 가격은 **aws-other 리전**(전역 상품) 기준, 2026-12-16 AWS Price List Bulk API(`AWSGlobalAccelerator` 서비스, SKU `CCPK7CE8AERPKWBM`) 시간당 $0.025. 데이터 전송 프리미엄은 리전 쌍마다 수십~수백 개의 별도 SKU(예: `NA-EU-OUT-Bytes-Internet`)로 나뉘어 있어 이번 범위에서 제외했다.
+
 ---
 
 ## 3. 계산에 아예 들어가지 않는 것 (3가지 성격이 다름)
@@ -194,7 +224,7 @@ HTTP/HTTPS 전달 비용 = max(0, 월 발행 건수 × HTTP 구독자 수 − 10
 | 성격 | 예시 | 처리 방식 |
 |---|---|---|
 | **AWS가 이 타입 자체에 요금을 안 매김** (`costFree`) | USER, VPC, Subnet, IAM, TEXT_BOX, Auto Scaling Group 등 | 비용 탭 "계산 대상" 분모에서 제외(합계·분모 모두 안 건드림) |
-| **지원 목록에 아직 없는 타입** (`not-supported`) | EventBridge, Kinesis Data Streams 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절, S3/SQS/SNS는 2.11~2.13절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
+| **지원 목록에 아직 없는 타입** (`not-supported`) | EventBridge, Kinesis Data Streams 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절, S3/SQS/SNS는 2.11~2.13절, Route 53/WAF/Global Accelerator는 2.14~2.16절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
 | **지원은 하지만 입력이 부족해서 못 구함** (`needs-preset`/`needs-input`) | 프리셋 안 고름, Fargate vCPU 안 고름, ALB 연결당 요청수 없음 | 하한값 처리, 이유별 안내 문구 |
 
 ---
@@ -248,3 +278,4 @@ DynamoDB 인스펙터로 아이템 크기 등을 바꿔 저장하려 하니 "저
 6. ~~App Runner의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.9절 참고). ~~`ELASTIC_BEANSTALK`는 여전히 기본 비용 계산이 없다~~ — 2026-12-16 구현 완료(2.1절 참고). ECS와 같은 이유로 `WEB_SERVER`의 EC2 프리셋을 재사용했다.
 7. ~~DynamoDB의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.10절 참고, On-Demand 모드만). **DynamoDB Provisioned 모드**(WCU/RCU 예약 + 오토스케일링)는 이 캔버스에 없는 새로운 입력 개념(용량 예약치, 오토스케일링 목표)이 필요해서 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(아이템 크기·읽기쓰기비율 가정)은 나중에 Provisioned을 추가할 때도 재사용 가능하다.
 8. ~~S3/SQS/SNS의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.11~2.13절 참고). **S3 Glacier의 검색(Retrieval) 요금과 조기 삭제 수수료**는 Expedited/Standard/Bulk 속도별 복잡도 때문에 범위 밖으로 남겼다(성우 결정, 2026-12-16) — 저장료+요청료만 우선 반영. **SNS의 이메일/SMS/모바일 푸시 구독 요금**도 이 캔버스에 해당 컴포넌트 타입이 없어서 범위 밖(SQS/Lambda 구독만 자동으로 무료 판정, 그 외는 전부 HTTP/HTTPS 유료로 간주).
+9. ~~Route 53/WAF/Global Accelerator의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.14~2.16절 참고). **Route 53 호스팅 영역 개수 직접 입력 필드**는 TODO로 남겼다(성우 결정, 2026-12-16) — 지금은 노드 1개 = 영역 1개로 고정, 나중에 여러 도메인을 한 그림에 그리는 수요가 생기면 추가. **Route 53 라우팅 정책(지연 시간 기반/지리적/가중치) 선택 필드**도 TODO로 남겼다(같은 날 결정) — 지금은 표준 쿼리 단가만 반영. **Global Accelerator의 리전 쌍별 데이터 전송 프리미엄**은 이 프로젝트의 "단일 리전" 단순화 전제와 맞지 않아 범위 밖으로 남겼다(성우 결정, 2026-12-16) — 고정 시간당 요금만 반영.

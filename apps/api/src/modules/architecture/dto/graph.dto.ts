@@ -211,6 +211,12 @@ export class NodeDataDto {
   @IsNumber()
   @Min(0)
   sqsRequestsPerMessage?: number;
+
+  // 11단계: WAF 전용 — 과금 대상 규칙 수(커스텀 규칙 + 관리형 규칙 그룹 합계).
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  wafRuleCount?: number;
 }
 
 export class GraphNodeDto {

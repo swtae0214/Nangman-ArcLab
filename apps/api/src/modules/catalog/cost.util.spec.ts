@@ -460,6 +460,37 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('11단계: Route 53', () => {
+    it('쿼리 트래픽이 없어도 호스팅 영역 고정 요금($0.50)은 반영된다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('zone', 'ROUTE53')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(0.5, 2);
+    });
+
+    it('쿼리 트래픽이 있으면 쿼리 요금이 고정 요금 위에 추가된다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('zone', 'ROUTE53', { trafficOverrideRps: 1000 })], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0.5);
+    });
+  });
+
+  describe('11단계: WAF', () => {
+    it('요청 트래픽이 없어도 Web ACL + 규칙(기본값 1개) 고정 요금($6)은 반영된다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('acl', 'WAF')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(6, 2);
+    });
+
+    it('규칙 수를 직접 입력하면 규칙 요금이 그만큼 늘어난다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('acl', 'WAF', { wafRuleCount: 5 })], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(10, 2);
+    });
+  });
+
+  describe('11단계: Global Accelerator', () => {
+    it('트래픽과 무관하게 항상 같은 시간당 고정 요금($18.25)만 반영된다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('ga', 'GLOBAL_ACCELERATOR', { trafficOverrideRps: 1000 })], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(18.25, 2);
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.
