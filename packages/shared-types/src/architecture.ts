@@ -200,6 +200,17 @@ export interface GraphNode {
      * min size 설정과 같은 구조). APPRUNNER-001(이중화) 규칙이 이 값으로 최소 2 이상인지 본다.
      */
     appRunnerMinInstanceCount?: number;
+    /** 7단계: APP_RUNNER 전용 — Fargate처럼 AWS가 허용하는 vCPU/메모리 고정 조합 중에서 직접 고른다(usage-based-cost.ts의 APP_RUNNER_VALID_COMBOS 참고). */
+    appRunnerVcpu?: number;
+    /** 7단계: APP_RUNNER 전용 — appRunnerVcpu와 유효한 조합이어야 한다. */
+    appRunnerMemoryGb?: number;
+    /**
+     * 7단계: APP_RUNNER 전용 — 인스턴스 하나가 동시에 처리할 수 있는 최대 요청 수. 비워두면 AWS
+     * 콘솔이 새 서비스에 기본으로 적용하는 값(80)으로 계산한다(usage-based-cost.ts의
+     * DEFAULT_APP_RUNNER_MAX_CONCURRENCY 참고) — 성우 결정(2026-12-16): 기본값은 80이지만 사용자가
+     * 직접 바꿀 수 있게 한다.
+     */
+    appRunnerMaxConcurrency?: number;
     /**
      * 13단계: SQS/Kinesis Data Streams 전용 — 이 큐/스트림을 읽어가는 컨슈머가 초당 처리할 수
      * 있는 메시지(레코드) 수. QUEUE-001 규칙이 트래픽 전파 엔진이 계산한 유입 RPS와 이 값을

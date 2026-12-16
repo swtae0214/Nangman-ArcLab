@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type) 비용 계산 구현 반영)
+작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -99,7 +99,7 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 월 비용 = 구간별 단가 테이블 적용(처음 10TB $0.09 → 다음 40TB $0.085 → 다음 100TB $0.07 → 150TB 초과 $0.05)
 ```
 - **"CDN 없이 사용자에게 직접 응답하는 경로"에만 적용** — USER(입구) 노드에서 바로 이어지는(1홉) 노드 중 CDN이 아닌 것만 대상이다. CDN이 1홉이면 CloudFront 자체 전송 요금에 이미 포함되므로 이 요금을 또 더하지 않고, CDN 뒤(2홉 이상)의 노드도 응답이 사용자에게 직접 가지 않으므로 대상이 아니다.
-- 대상 타입: `LOAD_BALANCER`(ALB), `WEB_SERVER`(EC2), `FARGATE`, `LAMBDA`, `API_GATEWAY`, `ECS`(2026-12-16 추가, EC2 launch type) — 지금 기본 비용 계산이 있는 컴퓨트 타입 중 USER와 바로 연결될 수 있는 것만 넣었다. `APP_RUNNER`/`ELASTIC_BEANSTALK`는 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번엔 제외했다(6절 백로그).
+- 대상 타입: `LOAD_BALANCER`(ALB), `WEB_SERVER`(EC2), `FARGATE`, `LAMBDA`, `API_GATEWAY`, `ECS`(EC2 launch type), `APP_RUNNER`(2026-12-16 추가) — 지금 기본 비용 계산이 있는 컴퓨트 타입 중 USER와 바로 연결될 수 있는 것만 넣었다. `ELASTIC_BEANSTALK`는 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번엔 제외했다(6절 백로그).
 - 프리티어(월 100GB)는 CDN(1TB)·Lambda(100만 요청/40만 GB-초)와 달리 **EC2/RDS/S3 등 계정 전체의 인터넷 아웃바운드를 합산해서 공유하는 전역 풀**이다 — 그래서 같은 방식(`isPartial: true` + 행 바로 아래 안내문)으로 하한값 처리하되, 문구는 "프리티어(월 100GB, 계정 전체 공유) 반영됨"으로 CDN/Lambda와 구분해서 보여준다.
 - 평균 응답 크기는 CDN/ALB가 쓰는 것과 같은 USER 입구 노드의 전역 가정(기본값 2.6KB)을 그대로 쓴다.
 - 이미 기본 비용이 계산된 라인에만 추가 구성요소로 붙인다 — 기본 비용조차 못 구한 라인(`needs-input` 등)에는 붙이지 않는다.
@@ -119,6 +119,20 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 - 데이터 전송(아웃바운드)은 API Gateway 전용 요율이 따로 있는 게 아니라, 공식 가격 페이지의 REST API 예시도 "$0.09/GB"를 그대로 써서 2.7절의 일반 인터넷 전송 요금(`computeInternetEgressCost`)을 그대로 재사용한다.
 - 백로그(범위 밖): WebSocket API(이 캔버스에 별도 컴포넌트 타입이 없음), 캐싱, Private API(PrivateLink).
 - 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonApiGateway` 서비스, SKU `FC2TWT2UEPTBKVBX`(HTTP API, usagetype `USE1-ApiGatewayHttpRequest`)/`KKDZ3TFSXUSMCZ3A`(REST API, usagetype `USE1-ApiGatewayRequest`))로 확인. 공식 가격 페이지(https://aws.amazon.com/api-gateway/pricing/)의 예시 계산과 교차 검증 완료.
+
+### 2.9 App Runner — 사용량 기반(7단계, 가장 최근 추가)
+```
+처리 중(Active) 인스턴스 수 = RPS > 0 ? max(1, ceil(RPS / 동시성)) : 0
+메모리 과금 인스턴스 수 = max(처리 중 인스턴스 수, 최소 인스턴스 수)
+월 비용 = 처리 중 인스턴스 수 × vCPU × $0.064/vCPU-시간 × 730시간
+        + 메모리 과금 인스턴스 수 × 메모리(GB) × $0.007/GB-시간 × 730시간
+```
+- Fargate처럼 vCPU/메모리를 AWS가 허용하는 고정 조합(0.25~4 vCPU, 11개 조합) 중에서 직접 고른다 — 아직 안 골랐으면 "needs-input".
+- AWS 공식 과금 구조는 "요청을 실제로 처리 중인 Active 인스턴스"(vCPU+메모리)와 "최소로 켜둔 Provisioned 인스턴스"(메모리만, 트래픽 없어도 항상 붙음)로 나뉘는데, us-east-1에서는 Active/Provisioned의 GB-시간 단가가 우연히 같아서(둘 다 $0.007) "메모리는 인스턴스당 한 번만, max(Active, 최소) 개만큼만 과금"으로 단순화해도 AWS 공식 예제 계산과 정확히 일치한다(2026-12-16 Playwright로 직접 확인: 1vCPU/2GB, 트래픽 0 → 월 $10.22 = 2GB × $0.007 × 730시간, AWS 공식 예제와 같은 계산식).
+- "인스턴스당 최대 동시 요청 수"(동시성)는 AWS 콘솔이 새 서비스에 기본 적용하는 값(80)을 기본값으로 쓰되, 성우 결정(2026-12-16)에 따라 사용자가 직접 바꿀 수 있다.
+- NAT Gateway처럼 트래픽이 없어도(RPS 0) 최소 인스턴스의 메모리 요금은 계속 붙어서 실제로 $0이 아니다 — "계산 안 됨"이 아니라 그 자체로 완결된 값이라 isPartial은 켜지지 않는다.
+- 백로그(범위 밖): 빌드 시간(분당 $0.005), 자동 배포 월 $1/파이프라인 고정 요금 — 배포 파이프라인 비용이라 이 캔버스(아키텍처 설계/트래픽 비용)의 범위 밖으로 본다.
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AWSAppRunner` 서비스, SKU `8FZ3ANRH34DG5WJ2`(vCPU, usagetype `USE1-AppRunner-vCPU-hours`)/`DH9DXBVSTZFG449B`(Active GB, usagetype `USE1-AppRunner-GB-hours`)/`YYWUT3AQDJMRWWGA`(Provisioned GB, usagetype `USE1-AppRunner-Provisioned-GB-hours`))로 확인. 공식 가격 페이지(https://aws.amazon.com/apprunner/pricing/)의 예시 계산과 교차 검증 완료(페이지 자체의 세 번째 예시(고트래픽 시나리오)는 소계와 합계가 서로 안 맞는 오류가 있었는데, 공식 수식을 그대로 따라 계산한 값은 일치해서 수식 쪽을 신뢰했다).
 
 ---
 
@@ -173,5 +187,6 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
    - ~~Fargate 퍼블릭 IPv4/임시 스토리지 초과분~~ — 2026-12-15 구현 완료(2.4절 참고). vCPU/메모리와 같은 공식으로 반영됨.
    - ~~AZ 간 전송 요금~~ — 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer`, us-east-1)로 확인: 일반적인 EC2↔EC2/ELB AZ 간 전송은 현재 **$0.00/GB(무료)**라서 반영할 요금 자체가 없음(SKU `ZAABTWMCFZUXNRMA`/`22AJRQH2RDJKRGKF`, "regional data transfer - in/out/between EC2 Azs or using elastic IPs or ELB"). 예외로 **VPC 피어링(VPC Peering)**을 통해 AZ를 넘는 트래픽만 $0.01/GB(양방향)로 과금되는데, 이 캔버스엔 VPC 피어링 컴포넌트 자체가 아직 없어서(2026-12-15 확인, `COMPONENT_TYPES`에 없음) 지금은 해당 없음. → **나중에 AWS 컴포넌트를 더 추가할 때 VPC 피어링도 추가하게 되면, 그때 이 $0.01/GB 요금을 같이 넣는다.**
 3. ~~컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재~~ — 2026-12-16 구현 완료. ASG-001/FARGATE-001(기존 규칙)은 "이중화 그룹의 유효 개수가 2 이상인가"만 보고 물리적 위치는 안 봐서, `ASG-002`/`FARGATE-002`를 새로 추가해 "그 멤버들이 실제로 서로 다른 Availability Zone 박스에 배치돼 있는가"를 별도로 판정한다. AZ 박스를 안 그렸거나 멤버가 전부 같은 AZ 박스 안에 있으면 WARNING으로 표시(의도적 단일 AZ도 동일하게 경고 — 판단은 사용자에게 맡김). App Runner는 서비스당 박스 하나로만 표현되는 완전관리형 구조라 애초에 "박스를 여러 AZ에 나눠 그릴" 방법이 없어 대상에서 제외.
-4. `APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. `API_GATEWAY`/`ECS`는 2026-12-16 기본 비용 계산과 함께 전송 요금도 반영 완료(2.7절 참고). 나머지 타입들은 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.
-5. ~~ECS(컨테이너 노드)의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료. 이 캔버스의 `ECS` 노드는 "EC2 launch type"을 뜻해서(2.1절 참고), 새 가격 조사 없이 `WEB_SERVER`와 같은 EC2 인스턴스 프리셋·가격을 그대로 재사용했다. `APP_RUNNER`/`ELASTIC_BEANSTALK`는 여전히 기본 비용 계산이 없다(각자 다른 과금 모델이라 별도 설계가 필요 — 범위 밖, 다음 순서).
+4. `ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. `API_GATEWAY`/`ECS`/`APP_RUNNER`는 각각 2026-12-16 기본 비용 계산과 함께 전송 요금도 반영 완료(2.7절 참고). 나머지 타입은 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.
+5. ~~ECS(컨테이너 노드)의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료. 이 캔버스의 `ECS` 노드는 "EC2 launch type"을 뜻해서(2.1절 참고), 새 가격 조사 없이 `WEB_SERVER`와 같은 EC2 인스턴스 프리셋·가격을 그대로 재사용했다.
+6. ~~App Runner의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.9절 참고). `ELASTIC_BEANSTALK`는 여전히 기본 비용 계산이 없다(다른 과금 모델이라 별도 설계가 필요 — 범위 밖, 다음 순서).

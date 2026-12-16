@@ -50,6 +50,9 @@ interface SelectionDetailPanelProps {
       lambdaProvisionedConcurrency?: number;
       lambdaEphemeralStorageMb?: number;
       apiGatewayType?: "HTTP" | "REST";
+      appRunnerVcpu?: number;
+      appRunnerMemoryGb?: number;
+      appRunnerMaxConcurrency?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -454,7 +457,11 @@ export function SelectionDetailPanel({
       )}
 
       {elementInfo.type === "APP_RUNNER" && (
-        <AppRunnerInspectorSection elementInfo={elementInfo} onUpdateRedundancySettings={onUpdateRedundancySettings} />
+        <AppRunnerInspectorSection
+          elementInfo={elementInfo}
+          onUpdateRedundancySettings={onUpdateRedundancySettings}
+          onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings}
+        />
       )}
 
       {elementInfo.type === "FARGATE" && (

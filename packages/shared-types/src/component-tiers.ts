@@ -71,6 +71,8 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
  * FARGATE(usage-based: vCPU-시간 + GB-시간)를 추가했다. 3단계: NAT_GATEWAY(usage-based: 시간당
  * 고정 요금 + GB당 데이터 처리 요금), LAMBDA(usage-based: 요청 요금 + 실행 시간 GB-초 요금)를
  * 추가했다. 5단계: API_GATEWAY(usage-based: 요청당 과금, HTTP/REST 타입별로 다른 단가)를 추가했다.
+ * 7단계: APP_RUNNER(usage-based: Active 인스턴스 vCPU-시간+GB-시간 + Provisioned 최소 인스턴스
+ * GB-시간, FARGATE처럼 vCPU/메모리를 직접 고름)를 추가했다.
  */
 export const COST_RELEVANT_TYPES: ComponentType[] = [
   ...PRESET_SELECTABLE_TYPES,
@@ -80,6 +82,7 @@ export const COST_RELEVANT_TYPES: ComponentType[] = [
   "NAT_GATEWAY",
   "LAMBDA",
   "API_GATEWAY",
+  "APP_RUNNER",
 ];
 
 /**

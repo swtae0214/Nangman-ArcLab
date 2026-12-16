@@ -122,6 +122,9 @@ export function ArchitectureEditor({ id }: { id: string }) {
         fargateVcpu?: number;
         fargateMemoryGb?: number;
         apiGatewayType?: "HTTP" | "REST";
+        appRunnerVcpu?: number;
+        appRunnerMemoryGb?: number;
+        appRunnerMaxConcurrency?: number;
       },
     ) => {
       canvasRef.current?.updateUsageBasedCostSettings(nodeId, patch);

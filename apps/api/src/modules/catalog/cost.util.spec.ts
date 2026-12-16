@@ -250,6 +250,45 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('7단계: APP_RUNNER', () => {
+    it('vCPU·메모리를 아직 안 골랐으면 합계에서 제외한다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('ar', 'APP_RUNNER')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('트래픽이 없어도 최소 인스턴스(메모리)만큼은 계속 과금된다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('ar', 'APP_RUNNER', { appRunnerVcpu: 1, appRunnerMemoryGb: 2 })],
+        edges: [],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('트래픽이 있으면 vCPU 요금이 추가로 붙어 트래픽 없을 때보다 비싸다', () => {
+      const withoutTraffic: ArchitectureGraph = {
+        nodes: [node('ar', 'APP_RUNNER', { appRunnerVcpu: 1, appRunnerMemoryGb: 2 })],
+        edges: [],
+      };
+      const withTraffic: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('ar', 'APP_RUNNER', { appRunnerVcpu: 1, appRunnerMemoryGb: 2 })],
+        edges: [{ id: 'e1', source: 'web', target: 'ar' }],
+      };
+      expect(estimateMonthlyCostUsd(withTraffic, [])).toBeGreaterThan(estimateMonthlyCostUsd(withoutTraffic, []));
+    });
+
+    it('USER와 바로 연결되면(CDN 없음) 인터넷 아웃바운드 전송 요금이 추가로 붙는다', () => {
+      const withoutUser: ArchitectureGraph = {
+        nodes: [node('ar', 'APP_RUNNER', { appRunnerVcpu: 1, appRunnerMemoryGb: 2 })],
+        edges: [],
+      };
+      const withUser: ArchitectureGraph = {
+        nodes: [node('user', 'USER', { entryAvgRps: 100 }), node('ar', 'APP_RUNNER', { appRunnerVcpu: 1, appRunnerMemoryGb: 2 })],
+        edges: [{ id: 'e1', source: 'user', target: 'ar' }],
+      };
+      expect(estimateMonthlyCostUsd(withUser, [])).toBeGreaterThan(estimateMonthlyCostUsd(withoutUser, []));
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.

@@ -42,6 +42,12 @@ export interface FlowNodeData extends Record<string, unknown> {
   instanceCount?: number;
   /** 13단계: APP_RUNNER 전용 — App Runner 자체 오토스케일링의 최소 인스턴스 수(min size). */
   appRunnerMinInstanceCount?: number;
+  /** 7단계: APP_RUNNER 전용 — FARGATE처럼 AWS가 허용하는 vCPU/메모리 고정 조합 중에서 직접 고른다. */
+  appRunnerVcpu?: number;
+  /** 7단계: APP_RUNNER 전용 — appRunnerVcpu와 유효한 조합이어야 한다. */
+  appRunnerMemoryGb?: number;
+  /** 7단계: APP_RUNNER 전용 — 인스턴스당 최대 동시 요청 수. 비워두면 AWS 콘솔 기본값(80)으로 계산한다. */
+  appRunnerMaxConcurrency?: number;
   /** 2단계: FARGATE 전용 — 태스크당 vCPU 수. */
   fargateVcpu?: number;
   /** 2단계: FARGATE 전용 — 태스크당 메모리(GB). */
@@ -150,6 +156,12 @@ export interface SelectedElementInfo {
   instanceCount?: number;
   /** 13단계: APP_RUNNER 노드일 때만 값이 있다 — 최소 인스턴스 수. */
   appRunnerMinInstanceCount?: number;
+  /** 7단계: APP_RUNNER 노드일 때만 값이 있다 — 태스크당 vCPU 수. */
+  appRunnerVcpu?: number;
+  /** 7단계: APP_RUNNER 노드일 때만 값이 있다 — 태스크당 메모리(GB). */
+  appRunnerMemoryGb?: number;
+  /** 7단계: APP_RUNNER 노드일 때만 값이 있다 — 인스턴스당 최대 동시 요청 수. */
+  appRunnerMaxConcurrency?: number;
   /** 2단계: FARGATE 노드일 때만 값이 있다 — 태스크당 vCPU 수. */
   fargateVcpu?: number;
   /** 2단계: FARGATE 노드일 때만 값이 있다 — 태스크당 메모리(GB). */
@@ -209,6 +221,9 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         albAcceptPartialCost: node.data.albAcceptPartialCost,
         instanceCount: node.data.instanceCount,
         appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount,
+        appRunnerVcpu: node.data.appRunnerVcpu,
+        appRunnerMemoryGb: node.data.appRunnerMemoryGb,
+        appRunnerMaxConcurrency: node.data.appRunnerMaxConcurrency,
         fargateVcpu: node.data.fargateVcpu,
         fargateMemoryGb: node.data.fargateMemoryGb,
         fargatePublicIp: node.data.fargatePublicIp,
@@ -283,6 +298,9 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.albAcceptPartialCost != null ? { albAcceptPartialCost: node.data.albAcceptPartialCost } : {}),
       ...(node.data.instanceCount != null ? { instanceCount: node.data.instanceCount } : {}),
       ...(node.data.appRunnerMinInstanceCount != null ? { appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount } : {}),
+      ...(node.data.appRunnerVcpu != null ? { appRunnerVcpu: node.data.appRunnerVcpu } : {}),
+      ...(node.data.appRunnerMemoryGb != null ? { appRunnerMemoryGb: node.data.appRunnerMemoryGb } : {}),
+      ...(node.data.appRunnerMaxConcurrency != null ? { appRunnerMaxConcurrency: node.data.appRunnerMaxConcurrency } : {}),
       ...(node.data.fargateVcpu != null ? { fargateVcpu: node.data.fargateVcpu } : {}),
       ...(node.data.fargateMemoryGb != null ? { fargateMemoryGb: node.data.fargateMemoryGb } : {}),
       ...(node.data.fargatePublicIp != null ? { fargatePublicIp: node.data.fargatePublicIp } : {}),

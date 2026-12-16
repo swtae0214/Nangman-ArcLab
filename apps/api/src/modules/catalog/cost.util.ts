@@ -1,6 +1,7 @@
 import type { ArchitectureGraph, ComponentPresetCatalogItem, ComponentType } from '@nangman/shared-types';
 import {
   computeApiGatewayCost,
+  computeAppRunnerCost,
   COST_RELEVANT_TYPES as COST_RELEVANT_TYPES_LIST,
   computeAlbCost,
   computeCdnCost,
@@ -12,6 +13,8 @@ import {
   computeNodeRps,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_API_GATEWAY_TYPE,
+  DEFAULT_APP_RUNNER_MAX_CONCURRENCY,
+  DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -24,9 +27,18 @@ import {
 /**
  * 4단계: apps/web(node-cost.ts)과 같은 대상 타입 — CDN 없이 사용자에게 직접 응답하는 경로에만
  * 인터넷 아웃바운드 전송 요금을 더한다. 자세한 이유는 node-cost.ts의 같은 이름 상수 주석 참고.
- * 5단계: API_GATEWAY, 6단계: ECS(EC2 launch type) 기본 비용 계산이 생기면서 egress 대상에도 추가했다.
+ * 5단계: API_GATEWAY, 6단계: ECS(EC2 launch type), 7단계: APP_RUNNER 기본 비용 계산이 생기면서
+ * egress 대상에도 추가했다.
  */
-const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>(['LOAD_BALANCER', 'WEB_SERVER', 'FARGATE', 'LAMBDA', 'API_GATEWAY', 'ECS']);
+const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>([
+  'LOAD_BALANCER',
+  'WEB_SERVER',
+  'FARGATE',
+  'LAMBDA',
+  'API_GATEWAY',
+  'ECS',
+  'APP_RUNNER',
+]);
 
 /**
  * 2단계: 과금 대상 목록을 packages/shared-types/component-tiers.ts에서 가져온다 — 전에는 이 목록을
@@ -107,6 +119,24 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       const rps = rpsByNodeId.get(node.id) ?? 0;
       const apiType = node.data.apiGatewayType ?? DEFAULT_API_GATEWAY_TYPE;
       total += computeApiGatewayCost({ rps, apiType }).monthlyCostUsd;
+      total += addInternetEgressIfDirect(node);
+      continue;
+    }
+
+    // 7단계: App Runner는 vCPU/메모리를 아직 안 골랐으면(Fargate와 같은 "needs-input") 계산에서
+    // 빼고, 골랐으면 트래픽이 없어도(최소 인스턴스는 항상 떠 있어서) 0으로 보고 계속 계산한다.
+    if (node.type === 'APP_RUNNER') {
+      if (node.data.appRunnerVcpu === undefined || node.data.appRunnerMemoryGb === undefined) continue;
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      const minInstanceCount = node.data.appRunnerMinInstanceCount ?? DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT;
+      const maxConcurrency = node.data.appRunnerMaxConcurrency ?? DEFAULT_APP_RUNNER_MAX_CONCURRENCY;
+      total += computeAppRunnerCost({
+        rps,
+        vcpu: node.data.appRunnerVcpu,
+        memoryGb: node.data.appRunnerMemoryGb,
+        minInstanceCount,
+        maxConcurrency,
+      }).monthlyCostUsd;
       total += addInternetEgressIfDirect(node);
       continue;
     }

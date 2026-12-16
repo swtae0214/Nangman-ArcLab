@@ -574,3 +574,94 @@ export function computeApiGatewayCost(input: ApiGatewayCostInput): ApiGatewayCos
     monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
   };
 }
+
+// ── App Runner ─────────────────────────────────────────────────────────────
+
+/**
+ * 7단계: App Runner는 Fargate처럼 vCPU/메모리를 직접 고르지만(프리셋 카탈로그 아님), 과금 구조는
+ * "요청을 실제로 처리 중인 Active 인스턴스"(vCPU+메모리 둘 다 과금)와 "최소로 켜둔 Provisioned
+ * 인스턴스"(메모리만 과금, 트래픽이 없어도 계속 붙음)로 나뉜다는 점이 FARGATE/NAT_GATEWAY와 다르다.
+ * us-east-1에서는 Active/Provisioned의 GB-시간 단가가 우연히 같아서(둘 다 $0.007), "인스턴스
+ * 하나당 메모리는 Active든 Provisioned든 딱 한 번만 과금된다(max(활성, 최소) 개)"로 단순화해도
+ * AWS 공식 예제 계산과 정확히 들어맞는다(아래 CostOutcome 계산식 참고) — "Active 쪽에서 낸 요금을
+ * Provisioned 쪽에서 빼준다"는 AWS 공식 예제의 차감식과 수학적으로 동치.
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode "AWSAppRunner",
+ * SKU "8FZ3ANRH34DG5WJ2"(vCPU, usagetype "USE1-AppRunner-vCPU-hours") / "DH9DXBVSTZFG449B"(Active
+ * GB, usagetype "USE1-AppRunner-GB-hours") / "YYWUT3AQDJMRWWGA"(Provisioned GB, usagetype
+ * "USE1-AppRunner-Provisioned-GB-hours")). AWS 공식 가격 페이지(https://aws.amazon.com/apprunner/pricing/)의
+ * 예시 계산과 교차 검증 완료(1 vCPU/2GB 기준 숫자가 정확히 일치).
+ *
+ * 빌드 시간(분당 $0.005, SKU "HVVA7M22NCWEH496")과 자동 배포 월 $1/파이프라인(SKU
+ * "GAPMZ4VJNXNWKVJS")은 배포 파이프라인 비용이라 이 캔버스(아키텍처 설계/트래픽 비용)의 범위 밖으로
+ * 보고 반영하지 않는다.
+ */
+export const APP_RUNNER_VCPU_HOURLY_USD = 0.064;
+export const APP_RUNNER_GB_HOURLY_USD = 0.007;
+const APP_RUNNER_HOURS_PER_MONTH = 730;
+
+/** AWS 공식 문서의 App Runner vCPU/메모리 조합 표. 출처: https://aws.amazon.com/apprunner/pricing/ */
+export const APP_RUNNER_VALID_COMBOS: { vcpu: number; memoryOptionsGb: number[] }[] = [
+  { vcpu: 0.25, memoryOptionsGb: [0.5, 1] },
+  { vcpu: 0.5, memoryOptionsGb: [1] },
+  { vcpu: 1, memoryOptionsGb: [2, 3, 4] },
+  { vcpu: 2, memoryOptionsGb: [4, 6] },
+  { vcpu: 4, memoryOptionsGb: [8, 10, 12] },
+];
+
+export const APP_RUNNER_VALID_VCPU_OPTIONS: number[] = APP_RUNNER_VALID_COMBOS.map((combo) => combo.vcpu);
+
+/** 고른 vCPU에서 고를 수 있는 메모리(GB) 목록 — 인스펙터의 메모리 드롭다운이 이 목록만 보여준다. */
+export function getAppRunnerMemoryOptionsGb(vcpu: number): number[] {
+  return APP_RUNNER_VALID_COMBOS.find((candidate) => candidate.vcpu === vcpu)?.memoryOptionsGb ?? [];
+}
+
+export function isValidAppRunnerCombo(vcpu: number, memoryGb: number): boolean {
+  return getAppRunnerMemoryOptionsGb(vcpu).includes(memoryGb);
+}
+
+/**
+ * AWS 콘솔이 App Runner 서비스를 새로 만들 때 기본으로 적용하는 "인스턴스당 최대 동시 요청 수"
+ * (공식 가격 페이지의 모든 예시 계산이 이 값을 기준으로 한다). 성우 결정(2026-12-16): 사용자가
+ * 직접 바꿀 수 있게 하되, 비워두면 이 기본값을 쓴다.
+ */
+export const DEFAULT_APP_RUNNER_MAX_CONCURRENCY = 80;
+/** App Runner 자체 오토스케일링 설정의 기본 최소 인스턴스 수(AWS 콘솔 기본값). */
+export const DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT = 1;
+
+export interface AppRunnerCostInput {
+  /** 이 App Runner 노드로 들어오는(= node.in, 엣지 기준) RPS. 들어오는 선이 없으면 0. */
+  rps: number;
+  vcpu: number;
+  memoryGb: number;
+  /** 트래픽이 없어도 항상 켜져 있는 최소 인스턴스 수. */
+  minInstanceCount: number;
+  /** 인스턴스 하나가 동시에 처리할 수 있는 최대 요청 수. */
+  maxConcurrency: number;
+}
+
+export interface AppRunnerCostResult {
+  /** 트래픽을 실제로 처리하느라 떠 있는 인스턴스 수(= ceil(rps / maxConcurrency), 최소 1). rps가 0이면 0. */
+  activeInstanceCount: number;
+  /** 메모리 요금이 붙는 인스턴스 수(= max(activeInstanceCount, minInstanceCount)). */
+  billedMemoryInstanceCount: number;
+  vcpuMonthlyCostUsd: number;
+  memoryMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeAppRunnerCost(input: AppRunnerCostInput): AppRunnerCostResult {
+  const activeInstanceCount = input.rps > 0 ? Math.max(1, Math.ceil(input.rps / input.maxConcurrency)) : 0;
+  const billedMemoryInstanceCount = Math.max(activeInstanceCount, input.minInstanceCount);
+
+  const vcpuMonthlyCostUsd = input.vcpu * APP_RUNNER_VCPU_HOURLY_USD * APP_RUNNER_HOURS_PER_MONTH * activeInstanceCount;
+  const memoryMonthlyCostUsd = input.memoryGb * APP_RUNNER_GB_HOURLY_USD * APP_RUNNER_HOURS_PER_MONTH * billedMemoryInstanceCount;
+
+  return {
+    activeInstanceCount,
+    billedMemoryInstanceCount,
+    vcpuMonthlyCostUsd: Math.round(vcpuMonthlyCostUsd * 100) / 100,
+    memoryMonthlyCostUsd: Math.round(memoryMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round((vcpuMonthlyCostUsd + memoryMonthlyCostUsd) * 100) / 100,
+  };
+}

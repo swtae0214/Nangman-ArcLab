@@ -120,6 +120,9 @@ export interface ArchitectureCanvasHandle {
       lambdaProvisionedConcurrency?: number;
       lambdaEphemeralStorageMb?: number;
       apiGatewayType?: "HTTP" | "REST";
+      appRunnerVcpu?: number;
+      appRunnerMemoryGb?: number;
+      appRunnerMaxConcurrency?: number;
     },
   ) => void;
   /** F4: 프리셋 선택 가능 타입의 인스턴스 수를 우측 패널(용량 섹션)에서 바로 고칠 수 있게 해주는 통로. */
@@ -802,7 +805,14 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
       ...(PRESET_SELECTABLE_TYPES.includes(node.type)
         ? { presetCode: node.data.presetCode, instanceCount: node.data.instanceCount }
         : {}),
-      ...(node.type === "APP_RUNNER" ? { appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount } : {}),
+      ...(node.type === "APP_RUNNER"
+        ? {
+            appRunnerMinInstanceCount: node.data.appRunnerMinInstanceCount,
+            appRunnerVcpu: node.data.appRunnerVcpu,
+            appRunnerMemoryGb: node.data.appRunnerMemoryGb,
+            appRunnerMaxConcurrency: node.data.appRunnerMaxConcurrency,
+          }
+        : {}),
       ...(node.type === "FARGATE"
         ? {
             fargateVcpu: node.data.fargateVcpu,

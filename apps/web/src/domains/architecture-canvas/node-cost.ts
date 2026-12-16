@@ -5,6 +5,7 @@ import { computeDirectToUserNodeIds } from "./traffic-rps";
 import {
   computeAlbCost,
   computeApiGatewayCost,
+  computeAppRunnerCost,
   computeCdnCost,
   computeFargateCost,
   computeInternetEgressCost,
@@ -12,6 +13,8 @@ import {
   computeNatGatewayCost,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_API_GATEWAY_TYPE,
+  DEFAULT_APP_RUNNER_MAX_CONCURRENCY,
+  DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -72,12 +75,20 @@ const NO_TRAFFIC_PARTIAL_NOTE = "트래픽 연결 없음: 처리량 0";
 /**
  * 4단계: CDN 없이 사용자에게 직접 응답하는 경로에 인터넷 아웃바운드 전송 요금을 추가 구성요소로
  * 얹는 대상 타입 — 지금 비용 계산이 있는 타입 중 USER와 바로 연결될 수 있는 것만 넣는다.
- * APP_RUNNER/ELASTIC_BEANSTALK는 기본 비용 계산 자체가 아직 없어서(not-supported) 제외했다 —
- * 그 타입들의 비용 계산이 먼저 생겨야 이 요금도 얹을 수 있다(백로그). API_GATEWAY는 5단계에서,
- * ECS(EC2 launch type — WEB_SERVER와 같은 프리셋 기반 비용)는 6단계에서 기본 비용 계산이 생기면서
+ * ELASTIC_BEANSTALK는 기본 비용 계산 자체가 아직 없어서(not-supported) 제외했다 — 그 타입의 비용
+ * 계산이 먼저 생겨야 이 요금도 얹을 수 있다(백로그). API_GATEWAY는 5단계에서, ECS(EC2 launch type —
+ * WEB_SERVER와 같은 프리셋 기반 비용)는 6단계에서, APP_RUNNER는 7단계에서 기본 비용 계산이 생기면서
  * 여기도 추가했다.
  */
-const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = ["LOAD_BALANCER", "WEB_SERVER", "FARGATE", "LAMBDA", "API_GATEWAY", "ECS"];
+const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = [
+  "LOAD_BALANCER",
+  "WEB_SERVER",
+  "FARGATE",
+  "LAMBDA",
+  "API_GATEWAY",
+  "ECS",
+  "APP_RUNNER",
+];
 const INTERNET_EGRESS_PARTIAL_NOTE =
   "프리티어(월 100GB, 계정 전체 공유) 반영됨 — 다른 서비스가 이미 이 프리티어를 썼으면 실제 청구액은 더 클 수 있어요";
 
@@ -411,6 +422,48 @@ function computeApiGatewayOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<stri
   };
 }
 
+const APP_RUNNER_EXCLUDED_ITEMS_NOTE = "빌드 시간(분당)·자동 배포 월 고정 요금(파이프라인당) 미반영";
+
+/**
+ * 7단계: App Runner는 FARGATE처럼 vCPU/메모리를 아직 안 골랐으면 "needs-input"이다. 골랐으면
+ * NAT_GATEWAY처럼 트래픽이 없어도(rps 0) 최소 인스턴스(Provisioned)는 계속 떠 있어서 비용이
+ * 실제로 $0이 아니다 — "트래픽 없음"이어도 isPartial을 켜지 않는다(NAT Gateway와 같은 이유).
+ */
+function computeAppRunnerOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const { appRunnerVcpu, appRunnerMemoryGb } = node.data;
+  if (appRunnerVcpu === undefined || appRunnerMemoryGb === undefined) {
+    return { unresolvedReason: "needs-input", unresolvedNote: "vCPU·메모리를 고르면 계산돼요" };
+  }
+
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const minInstanceCount = node.data.appRunnerMinInstanceCount ?? DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT;
+  const maxConcurrency = node.data.appRunnerMaxConcurrency ?? DEFAULT_APP_RUNNER_MAX_CONCURRENCY;
+  const result = computeAppRunnerCost({ rps, vcpu: appRunnerVcpu, memoryGb: appRunnerMemoryGb, minInstanceCount, maxConcurrency });
+
+  const components: CostComponent[] = [
+    {
+      label: "vCPU-시간(Active)",
+      quantity: appRunnerVcpu * result.activeInstanceCount,
+      unitCostUsd: result.activeInstanceCount > 0 ? result.vcpuMonthlyCostUsd / (appRunnerVcpu * result.activeInstanceCount) : 0,
+      subtotalUsd: result.vcpuMonthlyCostUsd,
+    },
+    {
+      label: "GB-시간(Active+Provisioned)",
+      quantity: appRunnerMemoryGb * result.billedMemoryInstanceCount,
+      unitCostUsd: result.billedMemoryInstanceCount > 0 ? result.memoryMonthlyCostUsd / (appRunnerMemoryGb * result.billedMemoryInstanceCount) : 0,
+      subtotalUsd: result.memoryMonthlyCostUsd,
+    },
+  ];
+
+  const excludedItemsNote = `처리 중 인스턴스 ${result.activeInstanceCount}개(동시성 ${maxConcurrency}건/인스턴스 가정) · 최소 인스턴스 ${minInstanceCount}개 · ${APP_RUNNER_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+  };
+}
+
 /**
  * 0단계: costFree 라인에 붙일 안내 문구. 6단계: ECS는 이제 WEB_SERVER와 같은 프리셋 기반 비용이
  * 계산돼서(PRESET_SELECTABLE_TYPES 참고) 더 이상 이 함수를 타지 않는다 — Fargate launch type은
@@ -481,6 +534,7 @@ export function summarizeArchitectureCost(
   let hasResolvedNatWithDefaultPayload = false;
   let hasResolvedLambdaWithDefaults = false;
   let hasResolvedApiGatewayWithDefaultType = false;
+  let hasResolvedAppRunnerWithDefaults = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -542,6 +596,8 @@ export function summarizeArchitectureCost(
       outcome = computeLambdaOutcome(node, rpsByNodeId);
     } else if (node.type === "API_GATEWAY") {
       outcome = computeApiGatewayOutcome(node, rpsByNodeId);
+    } else if (node.type === "APP_RUNNER") {
+      outcome = computeAppRunnerOutcome(node, rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -577,6 +633,12 @@ export function summarizeArchitectureCost(
       }
       if (node.type === "API_GATEWAY" && node.data.apiGatewayType === undefined) {
         hasResolvedApiGatewayWithDefaultType = true;
+      }
+      if (
+        node.type === "APP_RUNNER" &&
+        (node.data.appRunnerMaxConcurrency === undefined || node.data.appRunnerMinInstanceCount === undefined)
+      ) {
+        hasResolvedAppRunnerWithDefaults = true;
       }
     } else {
       isLowerBound = true;
@@ -621,6 +683,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "API Gateway",
       note: `API 종류 ${DEFAULT_API_GATEWAY_TYPE} API는 기본값(직접 지정 안 함, AWS가 새 API에 권장하는 종류)`,
+    });
+  }
+  if (hasResolvedAppRunnerWithDefaults) {
+    costAssumptions.push({
+      label: "App Runner",
+      note: `동시성 ${DEFAULT_APP_RUNNER_MAX_CONCURRENCY}건/인스턴스·최소 인스턴스 ${DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT}개 중 직접 지정하지 않은 값이 있어요(AWS 콘솔 기본값)`,
     });
   }
 

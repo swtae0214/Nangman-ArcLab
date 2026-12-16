@@ -438,6 +438,53 @@ describe("summarizeArchitectureCost — 6단계: ECS(EC2 launch type)", () => {
   });
 });
 
+describe("summarizeArchitectureCost — 7단계: APP_RUNNER", () => {
+  it("vCPU·메모리를 아직 안 골랐으면 needs-input이다", () => {
+    const summary = summarizeArchitectureCost([node("ar1", "APP_RUNNER")], PRESETS);
+    expect(summary.lines[0]!.unresolvedReason).toBe("needs-input");
+    expect(summary.lines[0]!.monthlyCostUsd).toBeUndefined();
+  });
+
+  it("트래픽이 없어도 최소 인스턴스(메모리)만큼은 계속 과금되고 isPartial은 켜지지 않는다", () => {
+    const nodes = [node("ar1", "APP_RUNNER", { label: "App Runner", appRunnerVcpu: 1, appRunnerMemoryGb: 2 })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS);
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBeGreaterThan(0);
+    expect(line.isPartial).toBeUndefined();
+  });
+
+  it("트래픽이 있으면 vCPU 요금이 추가로 붙어 트래픽 없을 때보다 비싸다", () => {
+    const nodes = [node("ar1", "APP_RUNNER", { label: "App Runner", appRunnerVcpu: 1, appRunnerMemoryGb: 2 })];
+    const withoutTraffic = summarizeArchitectureCost(nodes, PRESETS);
+    const withTraffic = summarizeArchitectureCost(nodes, PRESETS, new Map([["ar1", 100]]));
+
+    expect(withTraffic.totalMonthlyCostUsd).toBeGreaterThan(withoutTraffic.totalMonthlyCostUsd);
+  });
+
+  it("동시성·최소 인스턴스 수를 직접 안 정하면 costAssumptions에 App Runner 기본값 안내가 들어간다", () => {
+    const withDefaults = summarizeArchitectureCost(
+      [node("ar1", "APP_RUNNER", { label: "App Runner", appRunnerVcpu: 1, appRunnerMemoryGb: 2 })],
+      PRESETS,
+    );
+    expect(withDefaults.costAssumptions.some((a) => a.label === "App Runner")).toBe(true);
+
+    const withExplicit = summarizeArchitectureCost(
+      [
+        node("ar1", "APP_RUNNER", {
+          label: "App Runner",
+          appRunnerVcpu: 1,
+          appRunnerMemoryGb: 2,
+          appRunnerMaxConcurrency: 50,
+          appRunnerMinInstanceCount: 2,
+        }),
+      ],
+      PRESETS,
+    );
+    expect(withExplicit.costAssumptions.some((a) => a.label === "App Runner")).toBe(false);
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(DYNAMODB)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "DYNAMODB")], PRESETS);
@@ -505,6 +552,18 @@ describe("summarizeArchitectureCost — 4단계: 인터넷 데이터 전송(아�
     const edges = [edge("e1", "user1", "ecs1")];
     const summary = summarizeArchitectureCost(nodes, ecsPresets, new Map([["ecs1", 100]]), edges);
     const line = summary.lines.find((l) => l.nodeId === "ecs1")!;
+
+    expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
+  });
+
+  it("7단계: USER와 바로 연결된 App Runner도 인터넷 아웃바운드 전송 요금이 추가 구성요소로 붙는다", () => {
+    const nodes = [
+      node("user1", "USER", { label: "User", entryAvgRps: 100 }),
+      node("ar1", "APP_RUNNER", { label: "App Runner", appRunnerVcpu: 1, appRunnerMemoryGb: 2 }),
+    ];
+    const edges = [edge("e1", "user1", "ar1")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["ar1", 100]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "ar1")!;
 
     expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
   });
