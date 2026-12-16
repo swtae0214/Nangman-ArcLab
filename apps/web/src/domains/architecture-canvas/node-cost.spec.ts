@@ -354,6 +354,62 @@ describe("summarizeArchitectureCost — 3단계: LAMBDA", () => {
   });
 });
 
+describe("summarizeArchitectureCost — 5단계: API_GATEWAY", () => {
+  it("들어오는 RPS가 있으면 요청 요금 하나로 계산되고, 프리티어 미반영 안내가 붙는다", () => {
+    const summary = summarizeArchitectureCost([node("gw1", "API_GATEWAY")], PRESETS, new Map([["gw1", 100]]));
+    const line = summary.lines[0]!;
+
+    expect(line.unresolvedReason).toBeUndefined();
+    expect(line.components).toHaveLength(1);
+    expect(line.components![0]!.label).toBe("요청");
+    expect(line.monthlyCostUsd).toBeGreaterThan(0);
+    expect(line.excludedItemsNote).toContain("무료 제공량");
+  });
+
+  it("들어오는 RPS가 0이면 비용은 정말 0원이지만 '트래픽 연결 없음' 안내가 붙는다", () => {
+    const summary = summarizeArchitectureCost([node("gw1", "API_GATEWAY")], PRESETS, new Map([["gw1", 0]]));
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBe(0);
+    expect(line.isPartial).toBe(true);
+    expect(line.partialNote).toContain("트래픽 연결 없음");
+  });
+
+  it("rpsByNodeId 자체가 없어도(전파 정보 없음) 0으로 보고 계산한다(needs-input으로 막지 않음)", () => {
+    const summary = summarizeArchitectureCost([node("gw1", "API_GATEWAY")], PRESETS);
+    const line = summary.lines[0]!;
+
+    expect(line.unresolvedReason).toBeUndefined();
+    expect(line.monthlyCostUsd).toBe(0);
+  });
+
+  it("API 종류를 직접 지정하지 않으면 기본값(HTTP) 가정을 포함하고, 지정하면 빠진다", () => {
+    const withDefault = summarizeArchitectureCost([node("gw1", "API_GATEWAY")], PRESETS, new Map([["gw1", 100]]));
+    expect(withDefault.costAssumptions.map((a) => a.label)).toContain("API Gateway");
+
+    const withExplicit = summarizeArchitectureCost(
+      [node("gw1", "API_GATEWAY", { label: "GW", apiGatewayType: "REST" })],
+      PRESETS,
+      new Map([["gw1", 100]]),
+    );
+    expect(withExplicit.costAssumptions.map((a) => a.label)).not.toContain("API Gateway");
+  });
+
+  it("REST API는 같은 트래픽에서 HTTP API보다 비싸다", () => {
+    const http = summarizeArchitectureCost(
+      [node("gw1", "API_GATEWAY", { label: "GW", apiGatewayType: "HTTP" })],
+      PRESETS,
+      new Map([["gw1", 1000]]),
+    );
+    const rest = summarizeArchitectureCost(
+      [node("gw1", "API_GATEWAY", { label: "GW", apiGatewayType: "REST" })],
+      PRESETS,
+      new Map([["gw1", 1000]]),
+    );
+    expect(rest.totalMonthlyCostUsd).toBeGreaterThan(http.totalMonthlyCostUsd);
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(DYNAMODB)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "DYNAMODB")], PRESETS);
@@ -398,5 +454,14 @@ describe("summarizeArchitectureCost — 4단계: 인터넷 데이터 전송(아�
     const line = summary.lines[0]!;
 
     expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBeFalsy();
+  });
+
+  it("5단계: USER와 바로 연결된 API Gateway도 인터넷 아웃바운드 전송 요금이 추가 구성요소로 붙는다", () => {
+    const nodes = [node("user1", "USER", { label: "User", entryAvgRps: 100 }), node("gw1", "API_GATEWAY")];
+    const edges = [edge("e1", "user1", "gw1")];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["gw1", 100]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "gw1")!;
+
+    expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
   });
 });

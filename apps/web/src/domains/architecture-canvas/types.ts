@@ -66,6 +66,8 @@ export interface FlowNodeData extends Record<string, unknown> {
   lambdaProvisionedConcurrency?: number;
   /** 4단계: LAMBDA 전용 — 함수당 임시 스토리지(MB, 512~10,240). 비워두면 AWS 기본값(512MB, 무료). */
   lambdaEphemeralStorageMb?: number;
+  /** 5단계: API_GATEWAY 전용 — HTTP API/REST API. 비워두면 기본값(HTTP)으로 계산한다. */
+  apiGatewayType?: "HTTP" | "REST";
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -140,6 +142,8 @@ export interface SelectedElementInfo {
   lambdaProvisionedConcurrency?: number;
   /** 4단계: LAMBDA 노드일 때만 값이 있다 — 함수당 임시 스토리지(MB). */
   lambdaEphemeralStorageMb?: number;
+  /** 5단계: API_GATEWAY 노드일 때만 값이 있다 — HTTP API/REST API. */
+  apiGatewayType?: "HTTP" | "REST";
   /** F4: 프리셋 선택 가능 타입(WEB_SERVER/DB_PRIMARY/DB_REPLICA/CACHE) 노드일 때만 값이 있다. */
   presetCode?: string;
   /** F4: 위와 같은 타입 전용 — 같은 프리셋을 몇 대 쓰는지. */
@@ -217,6 +221,7 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         lambdaArchitecture: node.data.lambdaArchitecture,
         lambdaProvisionedConcurrency: node.data.lambdaProvisionedConcurrency,
         lambdaEphemeralStorageMb: node.data.lambdaEphemeralStorageMb,
+        apiGatewayType: node.data.apiGatewayType,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -290,6 +295,7 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.lambdaArchitecture ? { lambdaArchitecture: node.data.lambdaArchitecture } : {}),
       ...(node.data.lambdaProvisionedConcurrency != null ? { lambdaProvisionedConcurrency: node.data.lambdaProvisionedConcurrency } : {}),
       ...(node.data.lambdaEphemeralStorageMb != null ? { lambdaEphemeralStorageMb: node.data.lambdaEphemeralStorageMb } : {}),
+      ...(node.data.apiGatewayType ? { apiGatewayType: node.data.apiGatewayType } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({

@@ -242,6 +242,12 @@ export interface GraphNode {
     lambdaProvisionedConcurrency?: number;
     /** 4단계: LAMBDA 전용 — 함수당 임시 스토리지(MB, 512~10,240). 비워두면 AWS 기본값(512MB, 무료). */
     lambdaEphemeralStorageMb?: number;
+    /**
+     * 5단계: API_GATEWAY 전용 — HTTP API와 REST API 중 어느 걸 쓰는지. 가격 체계가 완전히 달라서
+     * 사용자가 직접 고른다. 비워두면 AWS가 새 API에 권장하는 기본값(HTTP)으로 계산한다
+     * (usage-based-cost.ts의 DEFAULT_API_GATEWAY_TYPE 참고).
+     */
+    apiGatewayType?: 'HTTP' | 'REST';
   };
 }
 

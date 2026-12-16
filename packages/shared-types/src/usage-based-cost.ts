@@ -493,3 +493,84 @@ export function computeLambdaCost(input: LambdaCostInput): LambdaCostResult {
       Math.round((requestCostUsd + durationCostUsd + provisionedConcurrencyCostUsd + ephemeralStorageCostUsd) * 100) / 100,
   };
 }
+
+// ── API Gateway ────────────────────────────────────────────────────────────
+
+/**
+ * 5단계: API Gateway는 "요청당 과금"이 기본이고, 데이터 전송(아웃바운드)은 이 모듈의
+ * computeInternetEgressCost(일반 AWS 데이터 전송 요금)를 그대로 쓴다 — 공식 가격 페이지 예시가
+ * "$0.09/GB"를 쓰는 걸로 교차 확인했고, 이는 INTERNET_EGRESS_TRANSFER_TIERS 첫 구간과 같은 단가다.
+ * HTTP API와 REST API는 완전히 다른 가격 체계를 쓴다(사용자가 둘 중 하나를 고른다).
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode
+ * "AmazonApiGateway", SKU "FC2TWT2UEPTBKVBX"(HTTP API, usagetype
+ * "USE1-ApiGatewayHttpRequest") / "KKDZ3TFSXUSMCZ3A"(REST API, usagetype
+ * "USE1-ApiGatewayRequest")). AWS 공식 가격 페이지(https://aws.amazon.com/api-gateway/pricing/)의
+ * 예시 계산과 교차 검증 완료(예: REST "5 million * $3.50/million = $17.50", HTTP "300 million *
+ * $1.00/million = $300"). WebSocket API는 이 캔버스에 별도 컴포넌트 타입이 없어서 범위 밖이다.
+ *
+ * 무료 제공량(REST/HTTP 각각 월 100만 건)은 Lambda/CDN의 상시 무료 제공량과 달리 "신규 AWS
+ * 고객에게 가입 후 12개월만" 적용되는 한시적 혜택이라, 상시 적용을 가정할 수 없어 반영하지 않는다
+ * (성우 결정, 2026-12-16) — 그만큼 계산값은 실제보다 보수적으로(약간 높게) 나올 수 있다.
+ */
+export type ApiGatewayType = "HTTP" | "REST";
+/** AWS가 새 API를 만들 때 권장하는 기본값(HTTP API — REST API보다 저렴하고 기능이 더 최신). */
+export const DEFAULT_API_GATEWAY_TYPE: ApiGatewayType = "HTTP";
+
+interface RequestPriceTier {
+  upToRequests: number;
+  usdPerMillion: number;
+}
+
+const API_GATEWAY_HTTP_TIERS: RequestPriceTier[] = [
+  { upToRequests: 300_000_000, usdPerMillion: 1.0 },
+  { upToRequests: Infinity, usdPerMillion: 0.9 },
+];
+
+const API_GATEWAY_REST_TIERS: RequestPriceTier[] = [
+  { upToRequests: 333_000_000, usdPerMillion: 3.5 },
+  { upToRequests: 1_000_000_000, usdPerMillion: 2.8 },
+  { upToRequests: 20_000_000_000, usdPerMillion: 2.38 },
+  { upToRequests: Infinity, usdPerMillion: 1.51 },
+];
+
+function computeTieredRequestCostUsd(monthlyRequests: number, tiers: RequestPriceTier[]): number {
+  let remaining = monthlyRequests;
+  let previousThreshold = 0;
+  let cost = 0;
+  for (const tier of tiers) {
+    const tierSize = tier.upToRequests - previousThreshold;
+    const requestsInTier = Math.min(remaining, tierSize);
+    cost += (requestsInTier / 1_000_000) * tier.usdPerMillion;
+    remaining -= requestsInTier;
+    previousThreshold = tier.upToRequests;
+    if (remaining <= 0) break;
+  }
+  return cost;
+}
+
+export interface ApiGatewayCostInput {
+  /** 이 API Gateway로 들어오는(= node.in, 엣지 기준) RPS. 들어오는 선이 없으면 0. */
+  rps: number;
+  apiType: ApiGatewayType;
+}
+
+export interface ApiGatewayCostResult {
+  monthlyRequests: number;
+  monthlyCostUsd: number;
+}
+
+/**
+ * NAT Gateway/Lambda와 같은 이유로, rps가 0이어도 "계산 못 함"이 아니라 실제로 $0(고정 요금이 없는
+ * 요청당 과금이라 트래픽이 없으면 정말 0원)으로 계속 계산한다 — 호출하는 쪽이 isPartial/partialNote로
+ * "계산 안 됨"과 구분해서 보여줘야 한다.
+ */
+export function computeApiGatewayCost(input: ApiGatewayCostInput): ApiGatewayCostResult {
+  const monthlyRequests = input.rps * SECONDS_PER_MONTH;
+  const tiers = input.apiType === "REST" ? API_GATEWAY_REST_TIERS : API_GATEWAY_HTTP_TIERS;
+  const monthlyCostUsd = computeTieredRequestCostUsd(monthlyRequests, tiers);
+  return {
+    monthlyRequests: Math.round(monthlyRequests * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}

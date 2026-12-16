@@ -1,5 +1,6 @@
 import type { ArchitectureGraph, ComponentPresetCatalogItem, ComponentType } from '@nangman/shared-types';
 import {
+  computeApiGatewayCost,
   COST_RELEVANT_TYPES as COST_RELEVANT_TYPES_LIST,
   computeAlbCost,
   computeCdnCost,
@@ -10,6 +11,7 @@ import {
   computeNatGatewayCost,
   computeNodeRps,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
+  DEFAULT_API_GATEWAY_TYPE,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -22,8 +24,9 @@ import {
 /**
  * 4단계: apps/web(node-cost.ts)과 같은 대상 타입 — CDN 없이 사용자에게 직접 응답하는 경로에만
  * 인터넷 아웃바운드 전송 요금을 더한다. 자세한 이유는 node-cost.ts의 같은 이름 상수 주석 참고.
+ * 5단계: API_GATEWAY 기본 비용 계산이 생기면서 egress 대상에도 추가했다.
  */
-const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>(['LOAD_BALANCER', 'WEB_SERVER', 'FARGATE', 'LAMBDA']);
+const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>(['LOAD_BALANCER', 'WEB_SERVER', 'FARGATE', 'LAMBDA', 'API_GATEWAY']);
 
 /**
  * 2단계: 과금 대상 목록을 packages/shared-types/component-tiers.ts에서 가져온다 — 전에는 이 목록을
@@ -94,6 +97,16 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
         provisionedConcurrency: node.data.lambdaProvisionedConcurrency,
         ephemeralStorageMb: node.data.lambdaEphemeralStorageMb,
       }).monthlyCostUsd;
+      total += addInternetEgressIfDirect(node);
+      continue;
+    }
+
+    // 5단계: API Gateway도 NAT/Lambda처럼 고정 요금은 없지만 들어오는 트래픽 선이 없으면 "계산
+    // 안 됨"이 아니라 실제로 0원이라, rps가 없어도 건너뛰지 않고 0으로 보고 계속 계산한다.
+    if (node.type === 'API_GATEWAY') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      const apiType = node.data.apiGatewayType ?? DEFAULT_API_GATEWAY_TYPE;
+      total += computeApiGatewayCost({ rps, apiType }).monthlyCostUsd;
       total += addInternetEgressIfDirect(node);
       continue;
     }

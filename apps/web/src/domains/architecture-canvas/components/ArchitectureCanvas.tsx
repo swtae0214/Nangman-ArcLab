@@ -119,6 +119,7 @@ export interface ArchitectureCanvasHandle {
       lambdaArchitecture?: "x86_64" | "arm64";
       lambdaProvisionedConcurrency?: number;
       lambdaEphemeralStorageMb?: number;
+      apiGatewayType?: "HTTP" | "REST";
     },
   ) => void;
   /** F4: 프리셋 선택 가능 타입의 인스턴스 수를 우측 패널(용량 섹션)에서 바로 고칠 수 있게 해주는 통로. */
@@ -781,6 +782,7 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
       ...(node.type === "USER" ? { entryAvgRps: node.data.entryAvgRps, entryPeakMultiplier: node.data.entryPeakMultiplier } : {}),
       ...(node.type === "CDN" ? { cdnCacheHitRatioPercent: node.data.cdnCacheHitRatioPercent } : {}),
       ...(node.type === "NAT_GATEWAY" ? { natAvgPayloadKbPerCall: node.data.natAvgPayloadKbPerCall } : {}),
+      ...(node.type === "API_GATEWAY" ? { apiGatewayType: node.data.apiGatewayType } : {}),
       ...(node.type === "LAMBDA"
         ? {
             lambdaMemoryMb: node.data.lambdaMemoryMb,

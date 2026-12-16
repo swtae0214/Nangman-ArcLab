@@ -121,6 +121,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
         albAcceptPartialCost?: boolean;
         fargateVcpu?: number;
         fargateMemoryGb?: number;
+        apiGatewayType?: "HTTP" | "REST";
       },
     ) => {
       canvasRef.current?.updateUsageBasedCostSettings(nodeId, patch);

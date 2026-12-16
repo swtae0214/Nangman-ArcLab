@@ -4,12 +4,14 @@ import type { FlowEdge, FlowNode } from "./types";
 import { computeDirectToUserNodeIds } from "./traffic-rps";
 import {
   computeAlbCost,
+  computeApiGatewayCost,
   computeCdnCost,
   computeFargateCost,
   computeInternetEgressCost,
   computeLambdaCost,
   computeNatGatewayCost,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
+  DEFAULT_API_GATEWAY_TYPE,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -41,10 +43,10 @@ const A1_EXCLUDED_ITEMS_NOTE = "스토리지·IOPS·백업·서버리스 모드 
 /**
  * 4단계: Lambda 비용 계산이 반영하지 않는 항목 — Provisioned Concurrency/임시 스토리지/데이터
  * 전송은 이번에(2026-12-15) 구현 완료되어 빠졌다. SnapStart는 활성화해도 추가 요금이 거의 없고
- * (AWS 2024년 요금제 변경), Lambda@Edge는 이 캔버스에 별도 컴포넌트 타입이 없어서, API Gateway
- * 등 앞단 서비스는 그 자체 기본 비용 계산이 아직 없어서 범위 밖(백로그)으로 남겨뒀다.
+ * (AWS 2024년 요금제 변경), Lambda@Edge는 이 캔버스에 별도 컴포넌트 타입이 없어서 범위 밖이다.
+ * API Gateway는 5단계(2026-12-16)에서 자체 비용 계산이 생겨서 더 이상 여기 해당하지 않는다.
  */
-const LAMBDA_EXCLUDED_ITEMS_NOTE_BASE = "SnapStart·Lambda@Edge·API Gateway 등 앞단 서비스 요금 미반영";
+const LAMBDA_EXCLUDED_ITEMS_NOTE_BASE = "SnapStart·Lambda@Edge 요금 미반영";
 
 /**
  * 성우 결정(2026-12-11): CDN/Lambda의 무료 제공량은 "계정 하나 = 이 다이어그램 하나"인 개인/학습용
@@ -70,10 +72,11 @@ const NO_TRAFFIC_PARTIAL_NOTE = "트래픽 연결 없음: 처리량 0";
 /**
  * 4단계: CDN 없이 사용자에게 직접 응답하는 경로에 인터넷 아웃바운드 전송 요금을 추가 구성요소로
  * 얹는 대상 타입 — 지금 비용 계산이 있는 타입 중 USER와 바로 연결될 수 있는 것만 넣는다.
- * API_GATEWAY/ECS/APP_RUNNER/ELASTIC_BEANSTALK는 기본 비용 계산 자체가 아직 없어서(not-supported)
- * 제외했다 — 그 타입들의 비용 계산이 먼저 생겨야 이 요금도 얹을 수 있다(백로그).
+ * ECS/APP_RUNNER/ELASTIC_BEANSTALK는 기본 비용 계산 자체가 아직 없어서(not-supported) 제외했다 —
+ * 그 타입들의 비용 계산이 먼저 생겨야 이 요금도 얹을 수 있다(백로그). API_GATEWAY는 5단계에서
+ * 기본 비용 계산이 생기면서 여기도 추가했다.
  */
-const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = ["LOAD_BALANCER", "WEB_SERVER", "FARGATE", "LAMBDA"];
+const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = ["LOAD_BALANCER", "WEB_SERVER", "FARGATE", "LAMBDA", "API_GATEWAY"];
 const INTERNET_EGRESS_PARTIAL_NOTE =
   "프리티어(월 100GB, 계정 전체 공유) 반영됨 — 다른 서비스가 이미 이 프리티어를 썼으면 실제 청구액은 더 클 수 있어요";
 
@@ -374,6 +377,39 @@ function computeLambdaOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, 
   };
 }
 
+const API_GATEWAY_EXCLUDED_ITEMS_NOTE =
+  "WebSocket API·캐싱·Private API(PrivateLink) 요금 미반영 · 무료 제공량(월 100만 건, 가입 후 12개월 한정) 미반영";
+
+/**
+ * 5단계: API Gateway는 NAT/Lambda처럼 고정 요금이 없어서, 들어오는 RPS가 0이면 실제로 $0이 맞다
+ * (NO_TRAFFIC_PARTIAL_NOTE로 "계산 안 됨"과 구분한다). 무료 제공량은 가입 후 12개월만 적용되는
+ * 한시적 혜택이라 상시 가정할 수 없어 반영하지 않으므로(usage-based-cost.ts 주석 참고), 트래픽이
+ * 있을 때는 Lambda/CDN과 달리 "일부만 반영됨"이 아니라 그 자체로 완결된 값이다.
+ */
+function computeApiGatewayOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const apiType = node.data.apiGatewayType ?? DEFAULT_API_GATEWAY_TYPE;
+  const result = computeApiGatewayCost({ rps, apiType });
+
+  const components: CostComponent[] = [
+    {
+      label: "요청",
+      quantity: result.monthlyRequests,
+      unitCostUsd: result.monthlyRequests > 0 ? result.monthlyCostUsd / result.monthlyRequests : 0,
+      subtotalUsd: result.monthlyCostUsd,
+    },
+  ];
+
+  const excludedItemsNote = `월 약 ${Math.round(result.monthlyRequests).toLocaleString()}건 요청(가정, ${apiType} API) · ${API_GATEWAY_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(rps === 0 ? { isPartial: true, partialNote: NO_TRAFFIC_PARTIAL_NOTE } : {}),
+  };
+}
+
 /** 0단계: costFree 라인에 붙일 안내 문구 — ECS만 "하위 컴퓨트에서 계산"으로 따로 설명한다. */
 function costFreeNoteFor(type: ComponentType): string {
   if (type === "ECS") return "ECS 자체 요금 없음 · 하위 컴퓨트(EC2/Fargate)에서 계산돼요";
@@ -439,6 +475,7 @@ export function summarizeArchitectureCost(
   let hasResolvedAlbWithDefaultConn = false;
   let hasResolvedNatWithDefaultPayload = false;
   let hasResolvedLambdaWithDefaults = false;
+  let hasResolvedApiGatewayWithDefaultType = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -498,6 +535,8 @@ export function summarizeArchitectureCost(
       outcome = computeNatGatewayOutcome(node, rpsByNodeId);
     } else if (node.type === "LAMBDA") {
       outcome = computeLambdaOutcome(node, rpsByNodeId);
+    } else if (node.type === "API_GATEWAY") {
+      outcome = computeApiGatewayOutcome(node, rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -530,6 +569,9 @@ export function summarizeArchitectureCost(
         (node.data.lambdaMemoryMb === undefined || node.data.lambdaAvgDurationMs === undefined || node.data.lambdaArchitecture === undefined)
       ) {
         hasResolvedLambdaWithDefaults = true;
+      }
+      if (node.type === "API_GATEWAY" && node.data.apiGatewayType === undefined) {
+        hasResolvedApiGatewayWithDefaultType = true;
       }
     } else {
       isLowerBound = true;
@@ -568,6 +610,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "Lambda",
       note: `메모리 ${DEFAULT_LAMBDA_MEMORY_MB}MB(AWS 기본값)·평균 실행 시간 ${DEFAULT_LAMBDA_AVG_DURATION_MS}ms(가정)·아키텍처 ${DEFAULT_LAMBDA_ARCHITECTURE}(가정) 중 직접 지정하지 않은 값이 있어요`,
+    });
+  }
+  if (hasResolvedApiGatewayWithDefaultType) {
+    costAssumptions.push({
+      label: "API Gateway",
+      note: `API 종류 ${DEFAULT_API_GATEWAY_TYPE} API는 기본값(직접 지정 안 함, AWS가 새 API에 권장하는 종류)`,
     });
   }
 

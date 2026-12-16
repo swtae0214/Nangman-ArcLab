@@ -7,6 +7,7 @@ import { COST_RELEVANT_TYPES, PRESET_SELECTABLE_TYPES } from "../node-cost";
 import type { SelectedElementConnection, SelectedElementInfo } from "../types";
 import { DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB } from "../usage-based-cost";
 import { RULE_RELATED_COMPONENT_TYPES, SEVERITY_ICON, SEVERITY_LABEL, SEVERITY_PILL_STYLE } from "../validation-style";
+import { ApiGatewayInspectorSection } from "./ApiGatewayInspectorSection";
 import { AppRunnerInspectorSection } from "./AppRunnerInspectorSection";
 import { CapacityInspectorSection } from "./CapacityInspectorSection";
 import { CdnInspectorSection } from "./CdnInspectorSection";
@@ -48,6 +49,7 @@ interface SelectionDetailPanelProps {
       lambdaArchitecture?: "x86_64" | "arm64";
       lambdaProvisionedConcurrency?: number;
       lambdaEphemeralStorageMb?: number;
+      apiGatewayType?: "HTTP" | "REST";
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -441,6 +443,10 @@ export function SelectionDetailPanel({
 
       {elementInfo.type === "LAMBDA" && (
         <LambdaInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
+      )}
+
+      {elementInfo.type === "API_GATEWAY" && (
+        <ApiGatewayInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
       )}
 
       {PRESET_SELECTABLE_TYPES.includes(elementInfo.type) && (

@@ -65,9 +65,17 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
  * 컴포넌트 타입 — 비용 탭의 "계산 대상"과 백엔드 비용 추정이 공통으로 쓰는 허용 목록. 2단계에서
  * FARGATE(usage-based: vCPU-시간 + GB-시간)를 추가했다. 3단계: NAT_GATEWAY(usage-based: 시간당
  * 고정 요금 + GB당 데이터 처리 요금), LAMBDA(usage-based: 요청 요금 + 실행 시간 GB-초 요금)를
- * 추가했다.
+ * 추가했다. 5단계: API_GATEWAY(usage-based: 요청당 과금, HTTP/REST 타입별로 다른 단가)를 추가했다.
  */
-export const COST_RELEVANT_TYPES: ComponentType[] = [...PRESET_SELECTABLE_TYPES, "LOAD_BALANCER", "CDN", "FARGATE", "NAT_GATEWAY", "LAMBDA"];
+export const COST_RELEVANT_TYPES: ComponentType[] = [
+  ...PRESET_SELECTABLE_TYPES,
+  "LOAD_BALANCER",
+  "CDN",
+  "FARGATE",
+  "NAT_GATEWAY",
+  "LAMBDA",
+  "API_GATEWAY",
+];
 
 /**
  * ASG-001(최소 2대 이상 이중화)을 적용할 수 있는 타입 — "실제로 AWS EC2 Auto Scaling Group을

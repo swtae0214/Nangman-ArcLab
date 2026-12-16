@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-15 갱신 — 인터넷 아웃바운드 데이터 전송 요금 구현 반영)
+작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -98,12 +98,26 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 월 비용 = 구간별 단가 테이블 적용(처음 10TB $0.09 → 다음 40TB $0.085 → 다음 100TB $0.07 → 150TB 초과 $0.05)
 ```
 - **"CDN 없이 사용자에게 직접 응답하는 경로"에만 적용** — USER(입구) 노드에서 바로 이어지는(1홉) 노드 중 CDN이 아닌 것만 대상이다. CDN이 1홉이면 CloudFront 자체 전송 요금에 이미 포함되므로 이 요금을 또 더하지 않고, CDN 뒤(2홉 이상)의 노드도 응답이 사용자에게 직접 가지 않으므로 대상이 아니다.
-- 대상 타입: `LOAD_BALANCER`(ALB), `WEB_SERVER`(EC2), `FARGATE`, `LAMBDA` — 지금 기본 비용 계산이 있는 컴퓨트 타입 중 USER와 바로 연결될 수 있는 것만 넣었다. `API_GATEWAY`/`ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`는 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번엔 제외했다(6절 백로그).
+- 대상 타입: `LOAD_BALANCER`(ALB), `WEB_SERVER`(EC2), `FARGATE`, `LAMBDA`, `API_GATEWAY`(2026-12-16 추가) — 지금 기본 비용 계산이 있는 컴퓨트 타입 중 USER와 바로 연결될 수 있는 것만 넣었다. `ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`는 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번엔 제외했다(6절 백로그).
 - 프리티어(월 100GB)는 CDN(1TB)·Lambda(100만 요청/40만 GB-초)와 달리 **EC2/RDS/S3 등 계정 전체의 인터넷 아웃바운드를 합산해서 공유하는 전역 풀**이다 — 그래서 같은 방식(`isPartial: true` + 행 바로 아래 안내문)으로 하한값 처리하되, 문구는 "프리티어(월 100GB, 계정 전체 공유) 반영됨"으로 CDN/Lambda와 구분해서 보여준다.
 - 평균 응답 크기는 CDN/ALB가 쓰는 것과 같은 USER 입구 노드의 전역 가정(기본값 2.6KB)을 그대로 쓴다.
 - 이미 기본 비용이 계산된 라인에만 추가 구성요소로 붙인다 — 기본 비용조차 못 구한 라인(`needs-input` 등)에는 붙이지 않는다.
 - 비용 탭(apps/web/node-cost.ts)과 시뮬레이션/What-if 추정(apps/api/cost.util.ts) 양쪽에 같은 판정 기준(`computeDirectToUserNodeIds`)과 같은 공식(`computeInternetEgressCost`)으로 반영했다.
 - 가격은 us-east-1 기준, 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer` 서비스, SKU `HQEH3ZWJVT46JHRG`, usagetype `DataTransfer-Out-Bytes`)로 확인. 프리티어 100GB는 같은 API가 아니라 AWS EC2 가격 페이지("Data Transfer" 항목)에 별도로 안내돼 있다.
+
+### 2.8 API Gateway — 요청 기반(5단계, 가장 최근 추가)
+```
+월 요청 수 = RPS × (730시간 기준 초)
+월 비용 = 구간별 단가 테이블 적용(HTTP API: 처음 3억 건 $1.00/백만 → 이후 $0.90/백만,
+          REST API: 처음 3.33억 건 $3.50/백만 → 다음 6.67억 건(10억까지) $2.80/백만 →
+          다음 190억 건(200억까지) $2.38/백만 → 200억 건 초과 $1.51/백만)
+```
+- `HTTP API`/`REST API` 중 사용자가 직접 고른다(완전히 다른 가격 체계라 자동 판정 불가) — 비워두면 AWS가 새 API에 권장하는 `HTTP API`를 기본값으로 쓴다.
+- NAT Gateway/Lambda와 같은 이유로 고정 요금이 없는 요청당 과금이라, 들어오는 트래픽 선이 없으면(RPS 미지정) "계산 못 함"이 아니라 실제로 $0으로 계속 계산하고(`isPartial: true` + "트래픽 연결 없음" 안내로 구분), 들어오는 선이 있으면 그 자체로 완결된 값이다.
+- 무료 제공량(REST/HTTP 각각 월 100만 건)은 Lambda/CDN의 무료 제공량과 달리 **"신규 AWS 고객에게 가입 후 12개월만" 적용되는 한시적 혜택**이라 상시 적용을 가정할 수 없어 반영하지 않는다 — 계산값은 실제보다 보수적으로(약간 높게) 나올 수 있다.
+- 데이터 전송(아웃바운드)은 API Gateway 전용 요율이 따로 있는 게 아니라, 공식 가격 페이지의 REST API 예시도 "$0.09/GB"를 그대로 써서 2.7절의 일반 인터넷 전송 요금(`computeInternetEgressCost`)을 그대로 재사용한다.
+- 백로그(범위 밖): WebSocket API(이 캔버스에 별도 컴포넌트 타입이 없음), 캐싱, Private API(PrivateLink).
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonApiGateway` 서비스, SKU `FC2TWT2UEPTBKVBX`(HTTP API, usagetype `USE1-ApiGatewayHttpRequest`)/`KKDZ3TFSXUSMCZ3A`(REST API, usagetype `USE1-ApiGatewayRequest`))로 확인. 공식 가격 페이지(https://aws.amazon.com/api-gateway/pricing/)의 예시 계산과 교차 검증 완료.
 
 ---
 
@@ -153,9 +167,9 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 ## 6. 백로그 (의도적으로 미착수, 합의된 항목)
 
 1. (미래 기능, 지금은 해당 없음) 그룹/서브넷 박스(VPC/Subnet/AZ 등) 자체를 엣지의 출발점·도착점으로 연결하는 기능 — 2026-12-15 확인: `GroupNode.tsx`/`LogicalGroupNode.tsx`는 React Flow `Handle`이 없어서 지금 UI에서는 그룹 박스 자체에 선을 연결하는 게 애초에 불가능하다(리프 노드끼리 연결은 정상 동작하고, `computeNodeRps`도 `parentId`와 무관하게 리프 단위로 이미 잘 전파됨 — 지금 당장 고칠 버그 없음). 나중에 그룹 박스에 연결 핸들을 추가하는 기능을 만들게 되면, 그때 "그룹에 연결하면 그 안의 멤버 전체에 어떻게 트래픽을 전파할지"를 함께 설계해야 한다.
-2. Lambda 고급 기능(2.6절) 중 SnapStart·Lambda@Edge·API Gateway 등 앞단 서비스 비용(사유는 2.6절 백로그 참고).
+2. Lambda 고급 기능(2.6절) 중 SnapStart·Lambda@Edge 비용(사유는 2.6절 백로그 참고). ~~API Gateway 등 앞단 서비스 비용~~ — 2026-12-16 구현 완료(2.8절 참고).
    - ~~Lambda Provisioned Concurrency·512MB 초과 임시 스토리지~~ — 2026-12-15 구현 완료(2.6절 참고).
    - ~~Fargate 퍼블릭 IPv4/임시 스토리지 초과분~~ — 2026-12-15 구현 완료(2.4절 참고). vCPU/메모리와 같은 공식으로 반영됨.
    - ~~AZ 간 전송 요금~~ — 2026-12-15 AWS Price List Bulk API(`AWSDataTransfer`, us-east-1)로 확인: 일반적인 EC2↔EC2/ELB AZ 간 전송은 현재 **$0.00/GB(무료)**라서 반영할 요금 자체가 없음(SKU `ZAABTWMCFZUXNRMA`/`22AJRQH2RDJKRGKF`, "regional data transfer - in/out/between EC2 Azs or using elastic IPs or ELB"). 예외로 **VPC 피어링(VPC Peering)**을 통해 AZ를 넘는 트래픽만 $0.01/GB(양방향)로 과금되는데, 이 캔버스엔 VPC 피어링 컴포넌트 자체가 아직 없어서(2026-12-15 확인, `COMPONENT_TYPES`에 없음) 지금은 해당 없음. → **나중에 AWS 컴포넌트를 더 추가할 때 VPC 피어링도 추가하게 되면, 그때 이 $0.01/GB 요금을 같이 넣는다.**
 3. ~~컴퓨트 AZ 분산을 실제 배치로 판정하는 규칙 부재~~ — 2026-12-16 구현 완료. ASG-001/FARGATE-001(기존 규칙)은 "이중화 그룹의 유효 개수가 2 이상인가"만 보고 물리적 위치는 안 봐서, `ASG-002`/`FARGATE-002`를 새로 추가해 "그 멤버들이 실제로 서로 다른 Availability Zone 박스에 배치돼 있는가"를 별도로 판정한다. AZ 박스를 안 그렸거나 멤버가 전부 같은 AZ 박스 안에 있으면 WARNING으로 표시(의도적 단일 AZ도 동일하게 경고 — 판단은 사용자에게 맡김). App Runner는 서비스당 박스 하나로만 표현되는 완전관리형 구조라 애초에 "박스를 여러 AZ에 나눠 그릴" 방법이 없어 대상에서 제외.
-4. `API_GATEWAY`/`ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. 이 타입들의 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.
+4. `ECS`/`APP_RUNNER`/`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절) — 이 타입들은 기본 비용 계산 자체가 아직 없어서(`not-supported`) 이번 4단계에서 제외했다. `API_GATEWAY`는 2026-12-16 기본 비용 계산과 함께 전송 요금도 반영 완료(2.7절·2.8절 참고). 나머지 타입들은 기본 비용 계산이 먼저 생겨야 전송 요금도 얹을 수 있다.

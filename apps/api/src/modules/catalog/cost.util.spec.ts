@@ -193,6 +193,33 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('5단계: API_GATEWAY', () => {
+    it('들어오는 트래픽이 있으면 요청 요금을 더한다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('gw', 'API_GATEWAY')],
+        edges: [{ id: 'e1', source: 'web', target: 'gw' }],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('연결된 트래픽 경로가 없으면 0을 더한다(고정 요금이 없어서 NAT Gateway와 다름)', () => {
+      const graph: ArchitectureGraph = { nodes: [node('gw', 'API_GATEWAY')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('REST API는 같은 트래픽에서 HTTP API보다 비싸다', () => {
+      const httpGraph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('gw', 'API_GATEWAY', { apiGatewayType: 'HTTP' })],
+        edges: [{ id: 'e1', source: 'web', target: 'gw' }],
+      };
+      const restGraph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('gw', 'API_GATEWAY', { apiGatewayType: 'REST' })],
+        edges: [{ id: 'e1', source: 'web', target: 'gw' }],
+      };
+      expect(estimateMonthlyCostUsd(restGraph, [])).toBeGreaterThan(estimateMonthlyCostUsd(httpGraph, []));
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.
