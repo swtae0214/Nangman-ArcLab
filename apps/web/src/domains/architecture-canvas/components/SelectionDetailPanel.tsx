@@ -11,6 +11,7 @@ import { ApiGatewayInspectorSection } from "./ApiGatewayInspectorSection";
 import { AppRunnerInspectorSection } from "./AppRunnerInspectorSection";
 import { CapacityInspectorSection } from "./CapacityInspectorSection";
 import { CdnInspectorSection } from "./CdnInspectorSection";
+import { DynamoDbInspectorSection } from "./DynamoDbInspectorSection";
 import { FargateInspectorSection } from "./FargateInspectorSection";
 import { IamInspectorSection } from "./IamInspectorSection";
 import { computeGlobalMonthlyFigures, GlobalTrafficSummarySection } from "./GlobalTrafficSummarySection";
@@ -53,6 +54,10 @@ interface SelectionDetailPanelProps {
       appRunnerVcpu?: number;
       appRunnerMemoryGb?: number;
       appRunnerMaxConcurrency?: number;
+      dynamoDbItemSizeKb?: number;
+      dynamoDbWriteRatioPercent?: number;
+      dynamoDbConsistency?: "EVENTUAL" | "STRONG";
+      dynamoDbStorageGb?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -474,6 +479,10 @@ export function SelectionDetailPanel({
 
       {(elementInfo.type === "SQS" || elementInfo.type === "KINESIS_DATA_STREAMS") && (
         <QueueInspectorSection elementInfo={elementInfo} onUpdateQueueSettings={onUpdateQueueSettings} />
+      )}
+
+      {elementInfo.type === "DYNAMODB" && (
+        <DynamoDbInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
       )}
 
       <IamInspectorSection elementInfo={elementInfo} onUpdateIamBlockedTargets={onUpdateIamBlockedTargets} onFocusNodes={onFocusNodes} />

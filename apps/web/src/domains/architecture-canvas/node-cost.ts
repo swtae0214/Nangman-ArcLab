@@ -7,6 +7,7 @@ import {
   computeApiGatewayCost,
   computeAppRunnerCost,
   computeCdnCost,
+  computeDynamoDbCost,
   computeFargateCost,
   computeInternetEgressCost,
   computeLambdaCost,
@@ -15,6 +16,9 @@ import {
   DEFAULT_API_GATEWAY_TYPE,
   DEFAULT_APP_RUNNER_MAX_CONCURRENCY,
   DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT,
+  DEFAULT_DYNAMODB_CONSISTENCY,
+  DEFAULT_DYNAMODB_ITEM_SIZE_KB,
+  DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -464,6 +468,54 @@ function computeAppRunnerOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<strin
   };
 }
 
+const DYNAMODB_EXCLUDED_ITEMS_NOTE = "트랜잭션 읽기/쓰기(단가 2배)·Provisioned 모드·백업·PITR·Streams·Global Tables 요금 미반영";
+
+/**
+ * 9단계: DynamoDB(On-Demand)는 API Gateway처럼 고정 요금이 없어서 rps가 0이면 쓰기/읽기 요금은
+ * 실제로 $0이 맞다. 다만 스토리지를 입력해뒀으면 트래픽이 없어도 스토리지 요금은 계속 붙기 때문에,
+ * NAT Gateway와 같은 이유로 rps가 없어도 "needs-input"으로 막지 않고 0으로 보고 계속 계산한다.
+ */
+function computeDynamoDbOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const itemSizeKb = node.data.dynamoDbItemSizeKb ?? DEFAULT_DYNAMODB_ITEM_SIZE_KB;
+  const writeRatioPercent = node.data.dynamoDbWriteRatioPercent ?? DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT;
+  const consistency = node.data.dynamoDbConsistency ?? DEFAULT_DYNAMODB_CONSISTENCY;
+  const storageGb = node.data.dynamoDbStorageGb;
+  const result = computeDynamoDbCost({ rps, itemSizeKb, writeRatioPercent, consistency, storageGb });
+
+  const components: CostComponent[] = [
+    {
+      label: "쓰기 요청 단위(WRU)",
+      quantity: result.monthlyWriteRequestUnits,
+      unitCostUsd: result.monthlyWriteRequestUnits > 0 ? result.writeMonthlyCostUsd / result.monthlyWriteRequestUnits : 0,
+      subtotalUsd: result.writeMonthlyCostUsd,
+    },
+    {
+      label: "읽기 요청 단위(RRU)",
+      quantity: result.monthlyReadRequestUnits,
+      unitCostUsd: result.monthlyReadRequestUnits > 0 ? result.readMonthlyCostUsd / result.monthlyReadRequestUnits : 0,
+      subtotalUsd: result.readMonthlyCostUsd,
+    },
+  ];
+  if (result.storageMonthlyCostUsd > 0) {
+    components.push({
+      label: "스토리지(GB-월, 25GB 무료 제외)",
+      quantity: result.billableStorageGb,
+      unitCostUsd: result.billableStorageGb > 0 ? result.storageMonthlyCostUsd / result.billableStorageGb : 0,
+      subtotalUsd: result.storageMonthlyCostUsd,
+    });
+  }
+
+  const excludedItemsNote = `아이템 크기 ${itemSizeKb}KB·쓰기 비율 ${writeRatioPercent}%·${consistency === "STRONG" ? "강한" : "최종"} 일관성(가정) · ${DYNAMODB_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(rps === 0 && storageGb === undefined ? { isPartial: true, partialNote: NO_TRAFFIC_PARTIAL_NOTE } : {}),
+  };
+}
+
 /**
  * 0단계: costFree 라인에 붙일 안내 문구. 6단계: ECS는 이제 WEB_SERVER와 같은 프리셋 기반 비용이
  * 계산돼서(PRESET_SELECTABLE_TYPES 참고) 더 이상 이 함수를 타지 않는다 — Fargate launch type은
@@ -535,6 +587,7 @@ export function summarizeArchitectureCost(
   let hasResolvedLambdaWithDefaults = false;
   let hasResolvedApiGatewayWithDefaultType = false;
   let hasResolvedAppRunnerWithDefaults = false;
+  let hasResolvedDynamoDbWithDefaults = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -598,6 +651,8 @@ export function summarizeArchitectureCost(
       outcome = computeApiGatewayOutcome(node, rpsByNodeId);
     } else if (node.type === "APP_RUNNER") {
       outcome = computeAppRunnerOutcome(node, rpsByNodeId);
+    } else if (node.type === "DYNAMODB") {
+      outcome = computeDynamoDbOutcome(node, rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -639,6 +694,14 @@ export function summarizeArchitectureCost(
         (node.data.appRunnerMaxConcurrency === undefined || node.data.appRunnerMinInstanceCount === undefined)
       ) {
         hasResolvedAppRunnerWithDefaults = true;
+      }
+      if (
+        node.type === "DYNAMODB" &&
+        (node.data.dynamoDbItemSizeKb === undefined ||
+          node.data.dynamoDbWriteRatioPercent === undefined ||
+          node.data.dynamoDbConsistency === undefined)
+      ) {
+        hasResolvedDynamoDbWithDefaults = true;
       }
     } else {
       isLowerBound = true;
@@ -689,6 +752,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "App Runner",
       note: `동시성 ${DEFAULT_APP_RUNNER_MAX_CONCURRENCY}건/인스턴스·최소 인스턴스 ${DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT}개 중 직접 지정하지 않은 값이 있어요(AWS 콘솔 기본값)`,
+    });
+  }
+  if (hasResolvedDynamoDbWithDefaults) {
+    costAssumptions.push({
+      label: "DynamoDB",
+      note: `아이템 크기 ${DEFAULT_DYNAMODB_ITEM_SIZE_KB}KB·쓰기 비율 ${DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT}%·일관성 ${DEFAULT_DYNAMODB_CONSISTENCY} 중 직접 지정하지 않은 값이 있어요(가정값)`,
     });
   }
 

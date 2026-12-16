@@ -319,6 +319,52 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('9단계: DYNAMODB(On-Demand)', () => {
+    it('트래픽이 없고 스토리지도 안 정했으면 합계는 0이다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('ddb', 'DYNAMODB')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('트래픽이 있으면 쓰기/읽기 요청 단위 요금이 합계에 더해진다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('ddb', 'DYNAMODB')],
+        edges: [{ id: 'e1', source: 'web', target: 'ddb' }],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('트래픽이 없어도 스토리지를 정했으면(25GB 초과분) 그만큼 과금된다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('ddb', 'DYNAMODB', { dynamoDbStorageGb: 125 })],
+        edges: [],
+      };
+      // 100GB 초과분 × $0.25/GB-월 = $25
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(25, 5);
+    });
+
+    it('25GB 이하 스토리지는 무료 제공량 안이라 과금되지 않는다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('ddb', 'DYNAMODB', { dynamoDbStorageGb: 10 })],
+        edges: [],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('강한 일관성 읽기는 최종 일관성 읽기보다 더 비싸다', () => {
+      const baseNodes = (consistency: 'EVENTUAL' | 'STRONG'): ArchitectureGraph => ({
+        nodes: [
+          node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }),
+          node('ddb', 'DYNAMODB', { dynamoDbWriteRatioPercent: 0, dynamoDbConsistency: consistency }),
+        ],
+        edges: [{ id: 'e1', source: 'web', target: 'ddb' }],
+      });
+      const strong = estimateMonthlyCostUsd(baseNodes('STRONG'), []);
+      const eventual = estimateMonthlyCostUsd(baseNodes('EVENTUAL'), []);
+      expect(strong).toBeGreaterThan(eventual);
+      expect(strong).toBeCloseTo(eventual * 2, 1);
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.

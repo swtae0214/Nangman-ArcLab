@@ -259,6 +259,26 @@ export interface GraphNode {
      * (usage-based-cost.ts의 DEFAULT_API_GATEWAY_TYPE 참고).
      */
     apiGatewayType?: 'HTTP' | 'REST';
+    /**
+     * 9단계: DYNAMODB 전용 — 평균 아이템 크기(KB). 비워두면 기본값(1KB, 가정)으로 계산한다
+     * (usage-based-cost.ts의 DEFAULT_DYNAMODB_ITEM_SIZE_KB 참고).
+     */
+    dynamoDbItemSizeKb?: number;
+    /**
+     * 9단계: DYNAMODB 전용 — 전체 요청 중 쓰기 비율(%). 비워두면 기본값(20%, 가정)으로 계산한다
+     * (usage-based-cost.ts의 DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT 참고).
+     */
+    dynamoDbWriteRatioPercent?: number;
+    /**
+     * 9단계: DYNAMODB 전용 — 읽기 일관성 모드(EVENTUAL/STRONG). 비워두면 AWS 기본 동작인
+     * EVENTUAL(더 저렴함)로 계산한다(usage-based-cost.ts의 DEFAULT_DYNAMODB_CONSISTENCY 참고).
+     */
+    dynamoDbConsistency?: 'EVENTUAL' | 'STRONG';
+    /**
+     * 9단계: DYNAMODB 전용 — 테이블에 저장된 데이터량(GB). 비워두면 스토리지 요금은 0으로 본다
+     * (하한값 원칙 — AWS 기본값이 아니라 "입력 안 함" 취급).
+     */
+    dynamoDbStorageGb?: number;
   };
 }
 

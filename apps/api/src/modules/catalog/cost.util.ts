@@ -6,6 +6,7 @@ import {
   computeAlbCost,
   computeCdnCost,
   computeDirectToUserNodeIds,
+  computeDynamoDbCost,
   computeFargateCost,
   computeInternetEgressCost,
   computeLambdaCost,
@@ -15,6 +16,9 @@ import {
   DEFAULT_API_GATEWAY_TYPE,
   DEFAULT_APP_RUNNER_MAX_CONCURRENCY,
   DEFAULT_APP_RUNNER_MIN_INSTANCE_COUNT,
+  DEFAULT_DYNAMODB_CONSISTENCY,
+  DEFAULT_DYNAMODB_ITEM_SIZE_KB,
+  DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -139,6 +143,21 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
         maxConcurrency,
       }).monthlyCostUsd;
       total += addInternetEgressIfDirect(node);
+      continue;
+    }
+
+    // 9단계: DynamoDB(On-Demand)도 NAT/Lambda/API Gateway처럼 고정 요금은 없지만, 스토리지를
+    // 입력해뒀으면 트래픽이 없어도(rps 0) 스토리지 요금은 계속 붙기 때문에 rps가 없어도 건너뛰지
+    // 않고 0으로 보고 계속 계산한다.
+    if (node.type === 'DYNAMODB') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      total += computeDynamoDbCost({
+        rps,
+        itemSizeKb: node.data.dynamoDbItemSizeKb ?? DEFAULT_DYNAMODB_ITEM_SIZE_KB,
+        writeRatioPercent: node.data.dynamoDbWriteRatioPercent ?? DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT,
+        consistency: node.data.dynamoDbConsistency ?? DEFAULT_DYNAMODB_CONSISTENCY,
+        storageGb: node.data.dynamoDbStorageGb,
+      }).monthlyCostUsd;
       continue;
     }
 

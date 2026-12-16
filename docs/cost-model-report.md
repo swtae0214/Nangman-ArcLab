@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk 비용 계산 구현 반영)
+작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand) 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -135,6 +135,22 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 - 백로그(범위 밖): 빌드 시간(분당 $0.005), 자동 배포 월 $1/파이프라인 고정 요금 — 배포 파이프라인 비용이라 이 캔버스(아키텍처 설계/트래픽 비용)의 범위 밖으로 본다.
 - 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AWSAppRunner` 서비스, SKU `8FZ3ANRH34DG5WJ2`(vCPU, usagetype `USE1-AppRunner-vCPU-hours`)/`DH9DXBVSTZFG449B`(Active GB, usagetype `USE1-AppRunner-GB-hours`)/`YYWUT3AQDJMRWWGA`(Provisioned GB, usagetype `USE1-AppRunner-Provisioned-GB-hours`))로 확인. 공식 가격 페이지(https://aws.amazon.com/apprunner/pricing/)의 예시 계산과 교차 검증 완료(페이지 자체의 세 번째 예시(고트래픽 시나리오)는 소계와 합계가 서로 안 맞는 오류가 있었는데, 공식 수식을 그대로 따라 계산한 값은 일치해서 수식 쪽을 신뢰했다).
 
+### 2.10 DynamoDB — On-Demand 모드, 사용량 기반(9단계, 가장 최근 추가)
+```
+쓰기 RPS = RPS × 쓰기 비율(%)            읽기 RPS = RPS × (1 − 쓰기 비율(%))
+WRU/요청 = ceil(아이템 크기(KB) / 1KB)
+RRU/요청 = ceil(아이템 크기(KB) / 4KB) × (강한 일관성이면 1, 최종 일관성이면 0.5)
+월 비용 = 쓰기 RPS × 730시간 × 3600 × WRU/요청 ÷ 1,000,000 × $0.625
+        + 읽기 RPS × 730시간 × 3600 × RRU/요청 ÷ 1,000,000 × $0.125
+        + max(0, 저장 데이터량(GB) − 25) × $0.25/GB-월
+```
+- **On-Demand 모드만 구현**(성우 결정, 2026-12-16) — Provisioned(WCU/RCU 예약 + 오토스케일링)은 이 캔버스에 없는 새로운 입력 개념이 필요해서 범위 밖, 6절 백로그로 남겼다.
+- 아이템 크기(KB)·쓰기 비율(%)·읽기 일관성(최종/강한)은 App Runner의 동시성 필드와 같은 패턴 — 기본값(1KB·20%·최종 일관성)을 제공하되 노드 인스펙터에서 직접 바꿀 수 있다.
+- 저장 데이터량(GB)은 하한값 원칙에 따라 비워두면 스토리지 요금을 0으로 본다(AWS 기본값이 아니라 "입력 안 함" 취급) — API Gateway/ECS처럼 비워도 자동으로 그럴듯한 기본값을 추정하지 않는다. 25GB까지는 AWS 상시 무료 제공량이라 그 이하는 입력해도 $0이다.
+- 트래픽이 없어도(RPS 0) 스토리지를 입력해뒀으면 그만큼은 계속 과금된다(NAT Gateway와 같은 패턴) — 스토리지도 안 정하고 트래픽도 없을 때만 `isPartial`로 "트래픽 연결 없음" 표시.
+- 트랜잭션 읽기/쓰기(단가 2배)·백업·PITR(Point-in-Time Recovery)·Streams·Global Tables 요금은 범위 밖(백로그) — 이 캔버스에 트랜잭션 여부를 구분할 입력이 없고, 나머지는 부가 기능이라 아키텍처 설계/트래픽 비용이라는 범위 밖으로 본다.
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonDynamoDB` 서비스, SKU `FGXVD96DKJMUASY3`(Write Request Units, usagetype `WriteRequestUnits`, $0.625/백만)/`4W4ZMC46EHE8XTTZ`(Read Request Units, usagetype `ReadRequestUnits`, $0.125/백만)/`F3E2EDSYC6ZNW7XP`(TimedStorage-ByteHrs, 첫 25GB-월 무료 이후 $0.25/GB-월))로 확인. 공식 가격 페이지(https://aws.amazon.com/dynamodb/pricing/on-demand/)의 "On-Demand 간단 예시"(3.55M 쓰기 → $2.22, 3.55M 읽기 → $0.44)와 교차 검증 완료 — 아이템 크기 1KB·강한 일관성 읽기로 계산하면 정확히 같은 숫자가 나온다.
+
 ---
 
 ## 3. 계산에 아예 들어가지 않는 것 (3가지 성격이 다름)
@@ -142,7 +158,7 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 | 성격 | 예시 | 처리 방식 |
 |---|---|---|
 | **AWS가 이 타입 자체에 요금을 안 매김** (`costFree`) | USER, VPC, Subnet, IAM, TEXT_BOX, Auto Scaling Group 등 | 비용 탭 "계산 대상" 분모에서 제외(합계·분모 모두 안 건드림) |
-| **지원 목록에 아직 없는 타입** (`not-supported`) | S3, DynamoDB, SQS 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
+| **지원 목록에 아직 없는 타입** (`not-supported`) | S3, SQS, SNS 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
 | **지원은 하지만 입력이 부족해서 못 구함** (`needs-preset`/`needs-input`) | 프리셋 안 고름, Fargate vCPU 안 고름, ALB 연결당 요청수 없음 | 하한값 처리, 이유별 안내 문구 |
 
 ---
@@ -178,6 +194,9 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 ### 5.2 CDN 전송량 "무료 1TB"가 가격 구간표 자체에 섞여 있음 → 그대로 두기로 결정, 이슈 아님
 `CLOUDFRONT_KR_TRANSFER_TIERS`의 첫 번째 구간이 `{ upToGb: 1_000, usdPerGb: 0 }`로, 무료 제공량이 별도 차감 로직이 아니라 가격 구간표 1번 칸으로 들어가 있던 구조. 당초엔 "프리티어를 제거하면 전송량 쪽은 0GB부터의 실제 단가가 비어버려서 AWS 가격을 다시 확인해야 한다"는 우려였는데, 4절에서 **프리티어를 유지**하기로 결정하면서 이 우려 자체가 없어졌음 — 구간표는 수정 없이 그대로 둠.
 
+### 5.3 API 저장 검증(`NodeDataDto`)이 여러 필드를 whitelist에 등록하지 않아 저장 자체가 실패하고 있었음 → 해결됨(2026-12-16)
+DynamoDB 인스펙터로 아이템 크기 등을 바꿔 저장하려 하니 "저장 실패"가 떴다. 원인은 `apps/api/src/main.ts`의 전역 `ValidationPipe`가 `whitelist: true, forbidNonWhitelisted: true`로 엄격하게 설정돼 있는데, `apps/api/src/modules/architecture/dto/graph.dto.ts`의 `NodeDataDto`에 이번에 추가하는 `dynamoDb*` 필드뿐 아니라 **이미 구현 완료된 기능들의 필드도 등록이 안 돼 있었다**: `apiGatewayType`(2.8절, 5단계), `appRunnerVcpu`/`appRunnerMemoryGb`/`appRunnerMaxConcurrency`(2.9절, 7단계), `blockedTargetIds`(15단계 IAM 차단 대상). 즉 사용자가 이 값들을 실제로 지정해서 저장하면 전부 400 에러로 막혀 있었다 — 이전 세션들의 Playwright 검증이 우연히 이 필드들을 실제로 저장하는 경로(예: App Runner에서 vCPU/메모리를 직접 선택해 저장)를 안 거쳐서 지금까지 못 잡혔다. 9단계에서 누락된 필드를 전부 `NodeDataDto`에 추가해서 해결했다.
+
 ---
 
 ## 6. 백로그 (의도적으로 미착수, 합의된 항목)
@@ -191,3 +210,4 @@ LCU = (RPS ÷ 연결당 평균 요청 수) ÷ 25   // "신규 연결" 차원만 
 4. ~~`ELASTIC_BEANSTALK`가 USER와 바로 연결된 경우의 인터넷 아웃바운드 전송 요금(2.7절)~~ — 2026-12-16 구현 완료. `ELASTIC_BEANSTALK`에 기본 비용 계산이 생기면서(2.1절 참고) 전송 요금도 같이 반영했다(2.7절 참고).
 5. ~~ECS(컨테이너 노드)의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료. 이 캔버스의 `ECS` 노드는 "EC2 launch type"을 뜻해서(2.1절 참고), 새 가격 조사 없이 `WEB_SERVER`와 같은 EC2 인스턴스 프리셋·가격을 그대로 재사용했다.
 6. ~~App Runner의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.9절 참고). ~~`ELASTIC_BEANSTALK`는 여전히 기본 비용 계산이 없다~~ — 2026-12-16 구현 완료(2.1절 참고). ECS와 같은 이유로 `WEB_SERVER`의 EC2 프리셋을 재사용했다.
+7. ~~DynamoDB의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.10절 참고, On-Demand 모드만). **DynamoDB Provisioned 모드**(WCU/RCU 예약 + 오토스케일링)는 이 캔버스에 없는 새로운 입력 개념(용량 예약치, 오토스케일링 목표)이 필요해서 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(아이템 크기·읽기쓰기비율 가정)은 나중에 Provisioned을 추가할 때도 재사용 가능하다.

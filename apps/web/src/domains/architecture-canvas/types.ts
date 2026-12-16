@@ -74,6 +74,14 @@ export interface FlowNodeData extends Record<string, unknown> {
   lambdaEphemeralStorageMb?: number;
   /** 5단계: API_GATEWAY 전용 — HTTP API/REST API. 비워두면 기본값(HTTP)으로 계산한다. */
   apiGatewayType?: "HTTP" | "REST";
+  /** 9단계: DYNAMODB 전용 — 평균 아이템 크기(KB). 비워두면 기본값(1KB, 가정)으로 계산한다. */
+  dynamoDbItemSizeKb?: number;
+  /** 9단계: DYNAMODB 전용 — 전체 요청 중 쓰기 비율(%). 비워두면 기본값(20%, 가정)으로 계산한다. */
+  dynamoDbWriteRatioPercent?: number;
+  /** 9단계: DYNAMODB 전용 — 읽기 일관성 모드. 비워두면 AWS 기본 동작인 EVENTUAL로 계산한다. */
+  dynamoDbConsistency?: "EVENTUAL" | "STRONG";
+  /** 9단계: DYNAMODB 전용 — 테이블에 저장된 데이터량(GB). 비워두면 스토리지 요금은 0으로 본다. */
+  dynamoDbStorageGb?: number;
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -172,6 +180,14 @@ export interface SelectedElementInfo {
   fargateEphemeralStorageGb?: number;
   /** 13단계: SQS/Kinesis Data Streams 노드일 때만 값이 있다 — 컨슈머 처리 능력(초당 메시지/레코드 수). */
   queueConsumerThroughputRps?: number;
+  /** 9단계: DYNAMODB 노드일 때만 값이 있다 — 평균 아이템 크기(KB). */
+  dynamoDbItemSizeKb?: number;
+  /** 9단계: DYNAMODB 노드일 때만 값이 있다 — 전체 요청 중 쓰기 비율(%). */
+  dynamoDbWriteRatioPercent?: number;
+  /** 9단계: DYNAMODB 노드일 때만 값이 있다 — 읽기 일관성 모드. */
+  dynamoDbConsistency?: "EVENTUAL" | "STRONG";
+  /** 9단계: DYNAMODB 노드일 때만 값이 있다 — 테이블에 저장된 데이터량(GB). */
+  dynamoDbStorageGb?: number;
   /**
    * 15단계: 컴퓨트 노드일 때만 값이 있다 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로
    * 호출하는 대상(S3/SQS 등) 각각이 그 역할에서 막혀 있는지. 디자인 검토 피드백: 권한의 주체는
@@ -237,6 +253,10 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         lambdaProvisionedConcurrency: node.data.lambdaProvisionedConcurrency,
         lambdaEphemeralStorageMb: node.data.lambdaEphemeralStorageMb,
         apiGatewayType: node.data.apiGatewayType,
+        dynamoDbItemSizeKb: node.data.dynamoDbItemSizeKb,
+        dynamoDbWriteRatioPercent: node.data.dynamoDbWriteRatioPercent,
+        dynamoDbConsistency: node.data.dynamoDbConsistency,
+        dynamoDbStorageGb: node.data.dynamoDbStorageGb,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -314,6 +334,10 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.lambdaProvisionedConcurrency != null ? { lambdaProvisionedConcurrency: node.data.lambdaProvisionedConcurrency } : {}),
       ...(node.data.lambdaEphemeralStorageMb != null ? { lambdaEphemeralStorageMb: node.data.lambdaEphemeralStorageMb } : {}),
       ...(node.data.apiGatewayType ? { apiGatewayType: node.data.apiGatewayType } : {}),
+      ...(node.data.dynamoDbItemSizeKb != null ? { dynamoDbItemSizeKb: node.data.dynamoDbItemSizeKb } : {}),
+      ...(node.data.dynamoDbWriteRatioPercent != null ? { dynamoDbWriteRatioPercent: node.data.dynamoDbWriteRatioPercent } : {}),
+      ...(node.data.dynamoDbConsistency ? { dynamoDbConsistency: node.data.dynamoDbConsistency } : {}),
+      ...(node.data.dynamoDbStorageGb != null ? { dynamoDbStorageGb: node.data.dynamoDbStorageGb } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({

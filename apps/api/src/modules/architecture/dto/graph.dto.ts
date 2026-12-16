@@ -5,6 +5,8 @@ import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, M
 const TEXT_BOX_FONT_SIZES = ['sm', 'md', 'lg'] as const;
 const TRAFFIC_EDGE_KINDS = ['distribution', 'call', 'replication'] as const;
 const LAMBDA_ARCHITECTURES = ['x86_64', 'arm64'] as const;
+const API_GATEWAY_TYPES = ['HTTP', 'REST'] as const;
+const DYNAMODB_CONSISTENCY_MODES = ['EVENTUAL', 'STRONG'] as const;
 
 export class PositionDto {
   @IsNumber()
@@ -135,6 +137,52 @@ export class NodeDataDto {
   @Min(512)
   @Max(10_240)
   lambdaEphemeralStorageMb?: number;
+
+  // 5단계: API_GATEWAY 전용 — HTTP API/REST API. 이 필드가 DTO에 없었던 탓에(2026-12-16 발견)
+  // 사용자가 직접 골라 저장하면 whitelist 검증에 걸려 저장 자체가 실패하고 있었다 — 9단계에서 같이 수정.
+  @IsOptional()
+  @IsIn(API_GATEWAY_TYPES)
+  apiGatewayType?: (typeof API_GATEWAY_TYPES)[number];
+
+  // 7단계: APP_RUNNER 전용 — vCPU/메모리/동시성. 위와 같은 이유로 9단계에서 같이 수정.
+  @IsOptional()
+  @IsNumber()
+  appRunnerVcpu?: number;
+
+  @IsOptional()
+  @IsNumber()
+  appRunnerMemoryGb?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  appRunnerMaxConcurrency?: number;
+
+  // 15단계: IAM 전용 — 이 역할이 차단한 리소스 노드 id 목록. 위와 같은 이유로 9단계에서 같이 수정.
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  blockedTargetIds?: string[];
+
+  // 9단계: DYNAMODB(On-Demand) 전용 — 아이템 크기(KB)·쓰기 비율(%)·읽기 일관성·저장 데이터량(GB).
+  @IsOptional()
+  @IsNumber()
+  dynamoDbItemSizeKb?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  dynamoDbWriteRatioPercent?: number;
+
+  @IsOptional()
+  @IsIn(DYNAMODB_CONSISTENCY_MODES)
+  dynamoDbConsistency?: (typeof DYNAMODB_CONSISTENCY_MODES)[number];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  dynamoDbStorageGb?: number;
 }
 
 export class GraphNodeDto {

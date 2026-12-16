@@ -514,9 +514,56 @@ describe("summarizeArchitectureCost — 8단계: ELASTIC_BEANSTALK(ECS와 같은
   });
 });
 
+describe("summarizeArchitectureCost — 9단계: DYNAMODB(On-Demand)", () => {
+  it("트래픽이 없고 스토리지도 안 정했으면 월 비용 $0이고 트래픽 없음으로 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("ddb1", "DYNAMODB")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBe(0);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("트래픽이 있으면 쓰기/읽기 요청 단위(WRU/RRU) 구성요소가 생기고 비용이 0보다 크다", () => {
+    const nodes = [node("ddb1", "DYNAMODB", { label: "DynamoDB" })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["ddb1", 100]]));
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBeGreaterThan(0);
+    expect(line.components?.some((c) => c.label === "쓰기 요청 단위(WRU)")).toBe(true);
+    expect(line.components?.some((c) => c.label === "읽기 요청 단위(RRU)")).toBe(true);
+  });
+
+  it("트래픽이 없어도 스토리지를 정했으면(25GB 초과분) 그만큼 과금되고 isPartial은 켜지지 않는다", () => {
+    const nodes = [node("ddb1", "DYNAMODB", { label: "DynamoDB", dynamoDbStorageGb: 125 })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS);
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBeCloseTo(25, 5);
+    expect(line.isPartial).toBeUndefined();
+  });
+
+  it("아이템 크기·쓰기 비율·일관성을 직접 안 정하면 costAssumptions에 DynamoDB 기본값 안내가 들어간다", () => {
+    const withDefaults = summarizeArchitectureCost([node("ddb1", "DYNAMODB", { label: "DynamoDB" })], PRESETS, new Map([["ddb1", 100]]));
+    expect(withDefaults.costAssumptions.some((a) => a.label === "DynamoDB")).toBe(true);
+
+    const withExplicit = summarizeArchitectureCost(
+      [
+        node("ddb1", "DYNAMODB", {
+          label: "DynamoDB",
+          dynamoDbItemSizeKb: 2,
+          dynamoDbWriteRatioPercent: 30,
+          dynamoDbConsistency: "STRONG",
+        }),
+      ],
+      PRESETS,
+      new Map([["ddb1", 100]]),
+    );
+    expect(withExplicit.costAssumptions.some((a) => a.label === "DynamoDB")).toBe(false);
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
-  it("COST_RELEVANT_TYPES에 없는 타입(DYNAMODB)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
-    const summary = summarizeArchitectureCost([node("fn1", "DYNAMODB")], PRESETS);
+  it("COST_RELEVANT_TYPES에 없는 타입(S3)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("fn1", "S3")], PRESETS);
 
     expect(summary.lines).toHaveLength(1);
     expect(summary.eligibleCount).toBe(1);

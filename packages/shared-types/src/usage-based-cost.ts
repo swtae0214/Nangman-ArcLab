@@ -665,3 +665,99 @@ export function computeAppRunnerCost(input: AppRunnerCostInput): AppRunnerCostRe
     monthlyCostUsd: Math.round((vcpuMonthlyCostUsd + memoryMonthlyCostUsd) * 100) / 100,
   };
 }
+
+// ── DynamoDB (On-Demand) ──────────────────────────────────────────────────
+
+/**
+ * 9단계: DynamoDB는 On-Demand(요청당 과금) 모드만 구현한다 — Provisioned(WCU/RCU 예약 +
+ * 오토스케일링) 모드는 이 캔버스에 없는 새로운 입력 개념(용량 예약치, 오토스케일링 목표)이 필요해서
+ * 범위 밖(성우 결정, 2026-12-16 — 6절 백로그로 남긴다).
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode
+ * "AmazonDynamoDB", SKU "FGXVD96DKJMUASY3"(Write Request Units, usagetype "WriteRequestUnits",
+ * $0.625/백만) / "4W4ZMC46EHE8XTTZ"(Read Request Units, usagetype "ReadRequestUnits",
+ * $0.125/백만) / "F3E2EDSYC6ZNW7XP"(TimedStorage-ByteHrs, 첫 25GB-월 무료 이후 $0.25/GB-월)).
+ * AWS 공식 가격 페이지(https://aws.amazon.com/dynamodb/pricing/on-demand/)의 "On-Demand 간단
+ * 예시"(3.55M 쓰기 → $2.22, 3.55M 읽기 → $0.44)와 교차 검증 완료 — 아이템 크기 1KB·강한 일관성
+ * 읽기로 계산하면 정확히 같은 숫자가 나온다(3.55 × $0.625 = $2.21875 ≈ $2.22, 3.55 × $0.125 =
+ * $0.44375 ≈ $0.44).
+ *
+ * 요청 단위 환산(AWS 공식 문서 그대로): 쓰기는 1KB까지(올림)마다 1 WRU. 읽기는 4KB까지(올림)마다
+ * 강한 일관성(Strongly Consistent)이면 1 RRU, 최종 일관성(Eventually Consistent, AWS
+ * 기본 동작)이면 그 절반인 0.5 RRU. 트랜잭션 읽기/쓰기(단가 2배)는 이 캔버스에 트랜잭션 여부를
+ * 구분할 입력이 없어서 범위 밖(백로그).
+ */
+export const DYNAMODB_WRITE_REQUEST_UNIT_PER_MILLION_USD = 0.625;
+export const DYNAMODB_READ_REQUEST_UNIT_PER_MILLION_USD = 0.125;
+export const DYNAMODB_STORAGE_GB_MONTH_USD = 0.25;
+export const DYNAMODB_FREE_STORAGE_GB = 25;
+
+/** 1 WRU가 커버하는 쓰기 크기(KB) — AWS 공식 문서 그대로. */
+const DYNAMODB_WRU_ITEM_SIZE_KB = 1;
+/** 1 RRU(강한 일관성 기준)가 커버하는 읽기 크기(KB) — AWS 공식 문서 그대로. */
+const DYNAMODB_RRU_ITEM_SIZE_KB = 4;
+
+/** 성우 결정(2026-12-16): App Runner 동시성 필드와 같은 패턴 — 기본값을 제공하되 노드별로 직접 바꿀 수 있다. */
+export const DEFAULT_DYNAMODB_ITEM_SIZE_KB = 1;
+/** 전체 요청 중 쓰기 비율(%) 기본값 — 일반적인 읽기 위주 OLTP 워크로드를 가정(가정값). */
+export const DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT = 20;
+/** AWS가 GetItem/Query에서 기본으로 쓰는 읽기 일관성 모드(더 저렴함). */
+export const DEFAULT_DYNAMODB_CONSISTENCY: "EVENTUAL" | "STRONG" = "EVENTUAL";
+
+export interface DynamoDbCostInput {
+  /** 이 DynamoDB 노드로 들어오는 RPS(읽기+쓰기 합계). */
+  rps: number;
+  /** 평균 아이템 크기(KB). */
+  itemSizeKb: number;
+  /** 전체 요청 중 쓰기 비율(%, 0~100). 나머지는 읽기로 본다. */
+  writeRatioPercent: number;
+  /** 읽기 일관성 모드. */
+  consistency: "EVENTUAL" | "STRONG";
+  /** 테이블에 저장된 데이터량(GB). 비워두면(undefined) 스토리지 요금은 0으로 본다(하한값 원칙). */
+  storageGb?: number;
+}
+
+export interface DynamoDbCostResult {
+  writeRequestUnitsPerRequest: number;
+  readRequestUnitsPerRequest: number;
+  monthlyWriteRequestUnits: number;
+  monthlyReadRequestUnits: number;
+  writeMonthlyCostUsd: number;
+  readMonthlyCostUsd: number;
+  billableStorageGb: number;
+  storageMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeDynamoDbCost(input: DynamoDbCostInput): DynamoDbCostResult {
+  const writeRatio = Math.min(100, Math.max(0, input.writeRatioPercent)) / 100;
+  const writeRps = input.rps * writeRatio;
+  const readRps = input.rps * (1 - writeRatio);
+
+  const writeRequestUnitsPerRequest = Math.max(1, Math.ceil(input.itemSizeKb / DYNAMODB_WRU_ITEM_SIZE_KB));
+  const readBlockUnits = Math.max(1, Math.ceil(input.itemSizeKb / DYNAMODB_RRU_ITEM_SIZE_KB));
+  const readRequestUnitsPerRequest = input.consistency === "STRONG" ? readBlockUnits : readBlockUnits * 0.5;
+
+  const monthlyWriteRequestUnits = writeRps * SECONDS_PER_MONTH * writeRequestUnitsPerRequest;
+  const monthlyReadRequestUnits = readRps * SECONDS_PER_MONTH * readRequestUnitsPerRequest;
+
+  const writeMonthlyCostUsd = (monthlyWriteRequestUnits / 1_000_000) * DYNAMODB_WRITE_REQUEST_UNIT_PER_MILLION_USD;
+  const readMonthlyCostUsd = (monthlyReadRequestUnits / 1_000_000) * DYNAMODB_READ_REQUEST_UNIT_PER_MILLION_USD;
+
+  const billableStorageGb = Math.max(0, (input.storageGb ?? 0) - DYNAMODB_FREE_STORAGE_GB);
+  const storageMonthlyCostUsd = billableStorageGb * DYNAMODB_STORAGE_GB_MONTH_USD;
+
+  const monthlyCostUsd = writeMonthlyCostUsd + readMonthlyCostUsd + storageMonthlyCostUsd;
+
+  return {
+    writeRequestUnitsPerRequest,
+    readRequestUnitsPerRequest,
+    monthlyWriteRequestUnits,
+    monthlyReadRequestUnits,
+    writeMonthlyCostUsd: Math.round(writeMonthlyCostUsd * 100) / 100,
+    readMonthlyCostUsd: Math.round(readMonthlyCostUsd * 100) / 100,
+    billableStorageGb,
+    storageMonthlyCostUsd: Math.round(storageMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}
