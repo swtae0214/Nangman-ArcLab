@@ -75,9 +75,8 @@ const NO_TRAFFIC_PARTIAL_NOTE = "트래픽 연결 없음: 처리량 0";
 /**
  * 4단계: CDN 없이 사용자에게 직접 응답하는 경로에 인터넷 아웃바운드 전송 요금을 추가 구성요소로
  * 얹는 대상 타입 — 지금 비용 계산이 있는 타입 중 USER와 바로 연결될 수 있는 것만 넣는다.
- * ELASTIC_BEANSTALK는 기본 비용 계산 자체가 아직 없어서(not-supported) 제외했다 — 그 타입의 비용
- * 계산이 먼저 생겨야 이 요금도 얹을 수 있다(백로그). API_GATEWAY는 5단계에서, ECS(EC2 launch type —
- * WEB_SERVER와 같은 프리셋 기반 비용)는 6단계에서, APP_RUNNER는 7단계에서 기본 비용 계산이 생기면서
+ * API_GATEWAY는 5단계에서, ECS(EC2 launch type — WEB_SERVER와 같은 프리셋 기반 비용)는 6단계에서,
+ * APP_RUNNER는 7단계에서, ELASTIC_BEANSTALK(ECS와 같은 이유)는 8단계에서 기본 비용 계산이 생기면서
  * 여기도 추가했다.
  */
 const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = [
@@ -88,6 +87,7 @@ const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = [
   "API_GATEWAY",
   "ECS",
   "APP_RUNNER",
+  "ELASTIC_BEANSTALK",
 ];
 const INTERNET_EGRESS_PARTIAL_NOTE =
   "프리티어(월 100GB, 계정 전체 공유) 반영됨 — 다른 서비스가 이미 이 프리티어를 썼으면 실제 청구액은 더 클 수 있어요";
@@ -95,8 +95,9 @@ const INTERNET_EGRESS_PARTIAL_NOTE =
 /**
  * 0단계(비용 커버리지 표시): AWS가 이 리소스 자체에는 원래 요금을 부과하지 않는 타입 — "아직 가격을
  * 못 구했다"(미지원)와는 다르다. 비용 탭의 "계산 대상 N개 중 M개 반영" 분모에서 제외한다.
- * 6단계: ECS(컨테이너 노드)는 이제 WEB_SERVER와 같은 EC2 프리셋 기반 비용이 계산돼서(PRESET_SELECTABLE_TYPES
- * 참고) 여기서 뺐다 — ECS_SERVICE(논리적 그룹, 과금 없음)와는 다른 타입이다.
+ * 6단계: ECS(컨테이너 노드), 8단계: ELASTIC_BEANSTALK는 이제 WEB_SERVER와 같은 EC2 프리셋 기반
+ * 비용이 계산돼서(PRESET_SELECTABLE_TYPES 참고) 여기서 뺐다 — ECS_SERVICE(논리적 그룹, 과금 없음)와는
+ * 다른 타입이다.
  */
 export const COST_FREE_TYPES: ComponentType[] = [
   "USER",
@@ -117,7 +118,6 @@ export const COST_FREE_TYPES: ComponentType[] = [
   "IAM",
   "TEXT_BOX",
   "CLOUDFORMATION",
-  "ELASTIC_BEANSTALK",
 ];
 
 /**

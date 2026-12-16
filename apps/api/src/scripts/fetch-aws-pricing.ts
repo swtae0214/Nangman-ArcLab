@@ -68,6 +68,25 @@ const PRICING_TARGETS: PresetPricingTarget[] = [
     instanceType: 'c5.xlarge',
     attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
   },
+  // 8단계: Elastic Beanstalk 프리셋 — ECS와 같은 이유로 같은 instanceType·필터를 재사용한다.
+  {
+    presetCode: 'eb-ec2-t3-medium',
+    service: 'AmazonEC2',
+    instanceType: 't3.medium',
+    attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
+  },
+  {
+    presetCode: 'eb-ec2-m5-large',
+    service: 'AmazonEC2',
+    instanceType: 'm5.large',
+    attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
+  },
+  {
+    presetCode: 'eb-ec2-c5-xlarge',
+    service: 'AmazonEC2',
+    instanceType: 'c5.xlarge',
+    attributeFilters: { operatingSystem: 'Linux', tenancy: 'Shared', preInstalledSw: 'NA', capacitystatus: 'Used', licenseModel: 'No License required' },
+  },
   // RDS는 Primary/Replica 둘 다 같은 인스턴스 클래스를 쓰니, DB 엔진은 가장 흔한 MySQL 기준으로
   // 하나만 가져와서 두 프리셋에 같이 쓴다. Single-AZ 요금이다 — Multi-AZ 묶기는 우리 쪽에서 레플리카를
   // 별도 인스턴스로 이미 표현하고 있어서(복제 화살표), AWS의 "Multi-AZ RDS" 기능 요금과는 별개다.

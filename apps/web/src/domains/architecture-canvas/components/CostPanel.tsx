@@ -365,10 +365,10 @@ export function CostPanel({
       <details className="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-700">
         <summary className="cursor-pointer font-medium text-gray-600 dark:text-gray-300">계산에 안 들어간 항목</summary>
         <p className="mt-1 text-gray-400 dark:text-gray-500">
-          스토리지·IOPS 요금은 아직 반영되지 않았어요. CDN 없이 ALB/EC2/Fargate/Lambda가 사용자에게
-          직접 응답하는 경로의 인터넷 데이터 전송(아웃바운드) 요금은 반영됐어요(CDN을 거치는 경로는
-          CloudFront 자체 요금에 이미 포함돼요). 다만 API Gateway·ECS 자체·App Runner·Elastic
-          Beanstalk처럼 아직 기본 비용 계산 자체가 없는 타입은 이 요금도 같이 못 넣었어요.
+          스토리지·IOPS 요금은 아직 반영되지 않았어요. CDN 없이 ALB/EC2/Fargate/Lambda/API
+          Gateway/ECS/App Runner/Elastic Beanstalk가 사용자에게 직접 응답하는 경로의 인터넷 데이터
+          전송(아웃바운드) 요금은 반영됐어요(CDN을 거치는 경로는 CloudFront 자체 요금에 이미
+          포함돼요).
         </p>
       </details>
 

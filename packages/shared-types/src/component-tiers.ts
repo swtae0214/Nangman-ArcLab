@@ -49,7 +49,10 @@ export const DATA_COMPONENT_TYPES: ComponentType[] = [
  * 6단계: ECS(EC2 launch type) 추가 — component-meta.ts 주석대로 이 노드는 "밑에 진짜 EC2 Auto
  * Scaling Group이 있다"는 뜻이라, WEB_SERVER와 완전히 같은 EC2 인스턴스 프리셋/가격을 그대로
  * 재사용한다(ECS 컨트롤 플레인 자체는 AWS가 과금하지 않는다 — Fargate launch type은 FARGATE
- * 노드가 이미 별도로 사용량 기반 계산을 한다).
+ * 노드가 이미 별도로 사용량 기반 계산을 한다). 8단계: ELASTIC_BEANSTALK도 같은 이유로 추가했다 —
+ * AWS 공식 입장이 "Beanstalk 자체는 무료, 그 안에서 실제로 띄우는 EC2/ELB 등 리소스만 과금"이고,
+ * component-meta.ts 주석대로 이 캔버스에서는 "로드밸런싱 환경이면 내부에 EC2 Auto Scaling Group을
+ * 만들어 관리한다"고 본다.
  */
 export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
   "WEB_SERVER",
@@ -63,6 +66,7 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
   "REDSHIFT",
   "OPENSEARCH",
   "ECS",
+  "ELASTIC_BEANSTALK",
 ];
 
 /**

@@ -379,6 +379,9 @@ export const COMPONENT_META: Record<ComponentType, ComponentMeta> = {
   },
   // 12단계: 컴퓨트 계층(시뮬레이션) + ASG-001(이중화) 계산 대상으로 추가 — 로드밸런싱 환경이면
   // 실제로 AWS가 내부에 EC2 Auto Scaling Group을 만들어 관리한다.
+  // 8단계: 그래서 비용도 ECS와 같은 이유로 WEB_SERVER와 같은 EC2 인스턴스 프리셋 기반으로 계산한다
+  // (node-cost.ts의 PRESET_SELECTABLE_TYPES 참고) — Beanstalk 자체는 AWS 공식 입장상 무료, 이
+  // 노드가 곧 그 안의 EC2 인스턴스다.
   ELASTIC_BEANSTALK: {
     type: "ELASTIC_BEANSTALK",
     label: "Elastic Beanstalk",

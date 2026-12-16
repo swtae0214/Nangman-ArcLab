@@ -485,6 +485,35 @@ describe("summarizeArchitectureCost — 7단계: APP_RUNNER", () => {
   });
 });
 
+describe("summarizeArchitectureCost — 8단계: ELASTIC_BEANSTALK(ECS와 같은 이유로 EC2 프리셋 재사용)", () => {
+  const EB_PRESETS: ComponentPresetCatalogItem[] = [
+    ...PRESETS,
+    {
+      code: "eb-ec2-t3-medium",
+      componentType: "ELASTIC_BEANSTALK",
+      displayName: "EC2 t3.medium",
+      serviceRateRps: 150,
+      monthlyCostUsd: 30,
+      sourceNote: "",
+    },
+  ];
+
+  it("WEB_SERVER와 같은 방식으로 프리셋 단가 × 인스턴스 수를 계산한다", () => {
+    const nodes = [node("eb1", "ELASTIC_BEANSTALK", { label: "EB", presetCode: "eb-ec2-t3-medium", instanceCount: 2 })];
+    const summary = summarizeArchitectureCost(nodes, EB_PRESETS);
+
+    expect(summary.totalMonthlyCostUsd).toBe(60);
+    expect(summary.lines[0]!.components).toEqual([{ label: "인스턴스-시간", quantity: 2, unitCostUsd: 30, subtotalUsd: 60 }]);
+    expect(summary.lines[0]!.costFree).toBeUndefined();
+  });
+
+  it("프리셋을 아직 안 골랐으면 needs-preset으로 표시된다", () => {
+    const summary = summarizeArchitectureCost([node("eb1", "ELASTIC_BEANSTALK")], EB_PRESETS);
+    expect(summary.lines[0]!.unresolvedReason).toBe("needs-preset");
+    expect(summary.lines[0]!.monthlyCostUsd).toBeUndefined();
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(DYNAMODB)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "DYNAMODB")], PRESETS);
@@ -564,6 +593,22 @@ describe("summarizeArchitectureCost — 4단계: 인터넷 데이터 전송(아�
     const edges = [edge("e1", "user1", "ar1")];
     const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["ar1", 100]]), edges);
     const line = summary.lines.find((l) => l.nodeId === "ar1")!;
+
+    expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
+  });
+
+  it("8단계: USER와 바로 연결된 Elastic Beanstalk도 인터넷 아웃바운드 전송 요금이 추가 구성요소로 붙는다", () => {
+    const ebPresets: ComponentPresetCatalogItem[] = [
+      ...PRESETS,
+      { code: "eb-ec2-t3-medium", componentType: "ELASTIC_BEANSTALK", displayName: "EC2 t3.medium", monthlyCostUsd: 30, sourceNote: "" },
+    ];
+    const nodes = [
+      node("user1", "USER", { label: "User", entryAvgRps: 100 }),
+      node("eb1", "ELASTIC_BEANSTALK", { label: "EB", presetCode: "eb-ec2-t3-medium" }),
+    ];
+    const edges = [edge("e1", "user1", "eb1")];
+    const summary = summarizeArchitectureCost(nodes, ebPresets, new Map([["eb1", 100]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "eb1")!;
 
     expect(line.components?.some((c) => c.label === "인터넷 데이터 전송(아웃바운드)")).toBe(true);
   });

@@ -16,6 +16,11 @@ const COMPONENT_PRESETS = [
   { code: 'ecs-ec2-t3-medium', componentType: 'ECS', displayName: 'EC2 t3.medium (2 vCPU)', serviceRateRps: 150 },
   { code: 'ecs-ec2-m5-large', componentType: 'ECS', displayName: 'EC2 m5.large (2 vCPU)', serviceRateRps: 300 },
   { code: 'ecs-ec2-c5-xlarge', componentType: 'ECS', displayName: 'EC2 c5.xlarge (4 vCPU)', serviceRateRps: 600 },
+  // 8단계: Elastic Beanstalk도 ECS와 같은 이유(AWS가 내부에 EC2를 띄워서 관리)로 같은 EC2 인스턴스
+  // 타입·가격을 코드만 구분해서 재사용한다.
+  { code: 'eb-ec2-t3-medium', componentType: 'ELASTIC_BEANSTALK', displayName: 'EC2 t3.medium (2 vCPU)', serviceRateRps: 150 },
+  { code: 'eb-ec2-m5-large', componentType: 'ELASTIC_BEANSTALK', displayName: 'EC2 m5.large (2 vCPU)', serviceRateRps: 300 },
+  { code: 'eb-ec2-c5-xlarge', componentType: 'ELASTIC_BEANSTALK', displayName: 'EC2 c5.xlarge (4 vCPU)', serviceRateRps: 600 },
   { code: 'rds-primary-db-t3-medium', componentType: 'DB_PRIMARY', displayName: 'RDS db.t3.medium', serviceRateRps: 80 },
   { code: 'rds-primary-db-m5-large', componentType: 'DB_PRIMARY', displayName: 'RDS db.m5.large', serviceRateRps: 200 },
   { code: 'rds-replica-db-t3-medium', componentType: 'DB_REPLICA', displayName: 'RDS Read Replica db.t3.medium', serviceRateRps: 80 },
