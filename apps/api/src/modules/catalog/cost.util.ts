@@ -12,6 +12,10 @@ import {
   computeLambdaCost,
   computeNatGatewayCost,
   computeNodeRps,
+  computeS3Cost,
+  computeSnsCost,
+  computeSqsCost,
+  countSnsHttpSubscribers,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_API_GATEWAY_TYPE,
   DEFAULT_APP_RUNNER_MAX_CONCURRENCY,
@@ -24,6 +28,10 @@ import {
   DEFAULT_LAMBDA_AVG_DURATION_MS,
   DEFAULT_LAMBDA_MEMORY_MB,
   DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL,
+  DEFAULT_S3_PUT_RATIO_PERCENT,
+  DEFAULT_S3_STORAGE_CLASS,
+  DEFAULT_SQS_QUEUE_TYPE,
+  DEFAULT_SQS_REQUESTS_PER_MESSAGE,
   normalizeInstanceCount,
   PRESET_SELECTABLE_TYPES as PRESET_SELECTABLE_TYPES_LIST,
 } from '@nangman/shared-types';
@@ -43,6 +51,7 @@ const INTERNET_EGRESS_ELIGIBLE_TYPES = new Set<ComponentType>([
   'ECS',
   'APP_RUNNER',
   'ELASTIC_BEANSTALK',
+  'S3',
 ]);
 
 /**
@@ -158,6 +167,39 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
         consistency: node.data.dynamoDbConsistency ?? DEFAULT_DYNAMODB_CONSISTENCY,
         storageGb: node.data.dynamoDbStorageGb,
       }).monthlyCostUsd;
+      continue;
+    }
+
+    // 10단계: S3도 DynamoDB와 같은 이유로 rps가 없어도(스토리지만 있어도) 0으로 보고 계속 계산한다.
+    if (node.type === 'S3') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      total += computeS3Cost({
+        rps,
+        storageClass: node.data.s3StorageClass ?? DEFAULT_S3_STORAGE_CLASS,
+        putRatioPercent: node.data.s3PutRatioPercent ?? DEFAULT_S3_PUT_RATIO_PERCENT,
+        storageGb: node.data.s3StorageGb,
+      }).monthlyCostUsd;
+      total += addInternetEgressIfDirect(node);
+      continue;
+    }
+
+    // 10단계: SQS는 API Gateway처럼 고정 요금이 없어서 메시지 RPS가 없으면 0으로 보고 계속 계산한다.
+    if (node.type === 'SQS') {
+      const messageRps = rpsByNodeId.get(node.id) ?? 0;
+      total += computeSqsCost({
+        messageRps,
+        queueType: node.data.sqsQueueType ?? DEFAULT_SQS_QUEUE_TYPE,
+        requestsPerMessage: node.data.sqsRequestsPerMessage ?? DEFAULT_SQS_REQUESTS_PER_MESSAGE,
+      }).monthlyCostUsd;
+      continue;
+    }
+
+    // 10단계: SNS는 구독자 프로토콜을 사용자가 입력하지 않고, 이 토픽에서 나가는 선이 가리키는
+    // 노드 타입(SQS/LAMBDA는 무료, 그 외는 HTTP/HTTPS 유료)으로 자동 판단한다.
+    if (node.type === 'SNS') {
+      const publishRps = rpsByNodeId.get(node.id) ?? 0;
+      const httpSubscriberCount = countSnsHttpSubscribers(node.id, graph.nodes, graph.edges);
+      total += computeSnsCost({ publishRps, httpSubscriberCount }).monthlyCostUsd;
       continue;
     }
 

@@ -7,6 +7,8 @@ const TRAFFIC_EDGE_KINDS = ['distribution', 'call', 'replication'] as const;
 const LAMBDA_ARCHITECTURES = ['x86_64', 'arm64'] as const;
 const API_GATEWAY_TYPES = ['HTTP', 'REST'] as const;
 const DYNAMODB_CONSISTENCY_MODES = ['EVENTUAL', 'STRONG'] as const;
+const S3_STORAGE_CLASSES = ['STANDARD', 'STANDARD_IA', 'GLACIER'] as const;
+const SQS_QUEUE_TYPES = ['STANDARD', 'FIFO'] as const;
 
 export class PositionDto {
   @IsNumber()
@@ -183,6 +185,32 @@ export class NodeDataDto {
   @IsNumber()
   @Min(0)
   dynamoDbStorageGb?: number;
+
+  // 10단계: S3 전용 — 스토리지 클래스·PUT/COPY/POST/LIST 비율(%)·저장 데이터량(GB).
+  @IsOptional()
+  @IsIn(S3_STORAGE_CLASSES)
+  s3StorageClass?: (typeof S3_STORAGE_CLASSES)[number];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  s3PutRatioPercent?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  s3StorageGb?: number;
+
+  // 10단계: SQS 전용 — 큐 종류·메시지 1건당 평균 API 요청 수.
+  @IsOptional()
+  @IsIn(SQS_QUEUE_TYPES)
+  sqsQueueType?: (typeof SQS_QUEUE_TYPES)[number];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  sqsRequestsPerMessage?: number;
 }
 
 export class GraphNodeDto {

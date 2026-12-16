@@ -365,6 +365,101 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('10단계: S3', () => {
+    it('트래픽이 없고 스토리지도 안 정했으면 합계는 0이다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('bucket', 'S3')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('트래픽이 있으면 요청 요금이 합계에 더해진다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('bucket', 'S3')],
+        edges: [{ id: 'e1', source: 'web', target: 'bucket' }],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('트래픽이 없어도 스토리지를 정했으면 그만큼 과금된다(무료 제공량 없음)', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('bucket', 'S3', { s3StorageGb: 100 })],
+        edges: [],
+      };
+      // 100GB × $0.023/GB(Standard 첫 구간) = $2.30
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(2.3, 1);
+    });
+
+    it('Glacier는 Standard보다 스토리지 단가가 훨씬 싸다', () => {
+      const baseNodes = (storageClass: 'STANDARD' | 'GLACIER'): ArchitectureGraph => ({
+        nodes: [node('bucket', 'S3', { s3StorageGb: 1000, s3StorageClass: storageClass })],
+        edges: [],
+      });
+      const standard = estimateMonthlyCostUsd(baseNodes('STANDARD'), []);
+      const glacier = estimateMonthlyCostUsd(baseNodes('GLACIER'), []);
+      expect(glacier).toBeLessThan(standard);
+    });
+  });
+
+  describe('10단계: SQS', () => {
+    it('메시지 트래픽이 없으면 합계는 0이다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('queue', 'SQS')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('무료 제공량(월 100만 건)을 넘는 트래픽은 과금된다', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 100 }), node('queue', 'SQS')],
+        edges: [{ id: 'e1', source: 'web', target: 'queue' }],
+      };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('FIFO 큐는 같은 트래픽에서 표준 큐보다 더 비싸다', () => {
+      const baseNodes = (queueType: 'STANDARD' | 'FIFO'): ArchitectureGraph => ({
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 1000 }), node('queue', 'SQS', { sqsQueueType: queueType })],
+        edges: [{ id: 'e1', source: 'web', target: 'queue' }],
+      });
+      const standard = estimateMonthlyCostUsd(baseNodes('STANDARD'), []);
+      const fifo = estimateMonthlyCostUsd(baseNodes('FIFO'), []);
+      expect(fifo).toBeGreaterThan(standard);
+    });
+  });
+
+  describe('10단계: SNS', () => {
+    it('발행 트래픽이 없으면 합계는 0이다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('topic', 'SNS')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('SQS/Lambda로만 나가는 선은 전달 요금이 붙지 않는다(발행 요금만, 무료 제공량 안이면 0)', () => {
+      const graph: ArchitectureGraph = {
+        nodes: [node('web', 'WEB_SERVER', { trafficOverrideRps: 10 }), node('topic', 'SNS'), node('queue', 'SQS')],
+        edges: [
+          { id: 'e1', source: 'web', target: 'topic' },
+          { id: 'e2', source: 'topic', target: 'queue' },
+        ],
+      };
+      // 10RPS * 2,628,000s/월 = 26,280,000건 — SNS 발행 무료 제공량(100만 건) 초과분만 과금
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(0);
+    });
+
+    it('HTTP/HTTPS로 나가는 선(SQS/Lambda 아님)이 있으면 전달 요금이 추가로 붙는다', () => {
+      const baseGraph = (withHttpSubscriber: boolean): ArchitectureGraph => ({
+        nodes: [
+          node('web', 'WEB_SERVER', { trafficOverrideRps: 10 }),
+          node('topic', 'SNS'),
+          ...(withHttpSubscriber ? [node('api', 'API_GATEWAY' as const)] : []),
+        ],
+        edges: [
+          { id: 'e1', source: 'web', target: 'topic' },
+          ...(withHttpSubscriber ? [{ id: 'e2', source: 'topic', target: 'api' }] : []),
+        ],
+      });
+      const withoutSubscriber = estimateMonthlyCostUsd(baseGraph(false), []);
+      const withSubscriber = estimateMonthlyCostUsd(baseGraph(true), []);
+      expect(withSubscriber).toBeGreaterThan(withoutSubscriber);
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.

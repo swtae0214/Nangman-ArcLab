@@ -62,6 +62,27 @@ export function computeDirectToUserNodeIds(
  */
 export const DEFAULT_CDN_CACHE_HIT_RATIO_PERCENT = 80;
 
+/**
+ * 10단계: SNS 구독자 중 "HTTP/HTTPS로 과금되는" 구독자 수를 센다 — SQS/Lambda 구독은 AWS
+ * 가격표상 완전히 무료라서 뺀다(usage-based-cost.ts의 computeSnsCost 참고). 이메일/SMS/모바일
+ * 푸시 등 다른 프로토콜은 이 캔버스에 해당 컴포넌트 타입이 없어서 전부 "그 외(HTTP/HTTPS 취급)"로
+ * 본다 — computeDirectToUserNodeIds와 같은 패턴으로 엣지만 보고 판단한다.
+ */
+export function countSnsHttpSubscribers(
+  nodeId: string,
+  nodes: readonly { id: string; type?: string }[],
+  edges: readonly { source: string; target: string }[],
+): number {
+  const typeById = new Map(nodes.map((node) => [node.id, node.type]));
+  let httpSubscriberCount = 0;
+  for (const edge of edges) {
+    if (edge.source !== nodeId) continue;
+    const targetType = typeById.get(edge.target);
+    if (targetType !== "SQS" && targetType !== "LAMBDA") httpSubscriberCount += 1;
+  }
+  return httpSubscriberCount;
+}
+
 export interface NodeRpsOverrideMismatch {
   nodeId: string;
   /** 윗단에서 흘러온 값을 그대로 더했다면 나왔을 값. */

@@ -1,7 +1,7 @@
 import { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES } from "@nangman/shared-types";
 import type { ComponentPresetCatalogItem, ComponentType } from "@nangman/shared-types";
 import type { FlowEdge, FlowNode } from "./types";
-import { computeDirectToUserNodeIds } from "./traffic-rps";
+import { computeDirectToUserNodeIds, countSnsHttpSubscribers } from "./traffic-rps";
 import {
   computeAlbCost,
   computeApiGatewayCost,
@@ -12,6 +12,9 @@ import {
   computeInternetEgressCost,
   computeLambdaCost,
   computeNatGatewayCost,
+  computeS3Cost,
+  computeSnsCost,
+  computeSqsCost,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_API_GATEWAY_TYPE,
   DEFAULT_APP_RUNNER_MAX_CONCURRENCY,
@@ -24,6 +27,10 @@ import {
   DEFAULT_LAMBDA_AVG_DURATION_MS,
   DEFAULT_LAMBDA_MEMORY_MB,
   DEFAULT_NAT_AVG_PAYLOAD_KB_PER_CALL,
+  DEFAULT_S3_PUT_RATIO_PERCENT,
+  DEFAULT_S3_STORAGE_CLASS,
+  DEFAULT_SQS_QUEUE_TYPE,
+  DEFAULT_SQS_REQUESTS_PER_MESSAGE,
 } from "./usage-based-cost";
 
 export { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES };
@@ -81,7 +88,9 @@ const NO_TRAFFIC_PARTIAL_NOTE = "트래픽 연결 없음: 처리량 0";
  * 얹는 대상 타입 — 지금 비용 계산이 있는 타입 중 USER와 바로 연결될 수 있는 것만 넣는다.
  * API_GATEWAY는 5단계에서, ECS(EC2 launch type — WEB_SERVER와 같은 프리셋 기반 비용)는 6단계에서,
  * APP_RUNNER는 7단계에서, ELASTIC_BEANSTALK(ECS와 같은 이유)는 8단계에서 기본 비용 계산이 생기면서
- * 여기도 추가했다.
+ * 여기도 추가했다. 10단계: S3도 추가했다 — 정적 자산을 버킷에서 바로 서빙하는(CDN 없이 USER와
+ * 직접 연결하는) 구성이 흔해서다. DynamoDB/SQS/SNS는 일반적으로 사용자에게 직접 응답을 내려주는
+ * 구조가 아니라서(데이터 저장소/메시징 백엔드) 넣지 않았다.
  */
 const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = [
   "LOAD_BALANCER",
@@ -92,6 +101,7 @@ const INTERNET_EGRESS_ELIGIBLE_TYPES: ComponentType[] = [
   "ECS",
   "APP_RUNNER",
   "ELASTIC_BEANSTALK",
+  "S3",
 ];
 const INTERNET_EGRESS_PARTIAL_NOTE =
   "프리티어(월 100GB, 계정 전체 공유) 반영됨 — 다른 서비스가 이미 이 프리티어를 썼으면 실제 청구액은 더 클 수 있어요";
@@ -516,6 +526,118 @@ function computeDynamoDbOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string
   };
 }
 
+const S3_EXCLUDED_ITEMS_NOTE =
+  "Glacier 검색(Retrieval) 요금·최소 90일 저장 보장 조기 삭제 수수료·버전 관리·복제·Intelligent-Tiering 요금 미반영";
+
+/**
+ * 10단계: S3는 DynamoDB와 같은 이유로 rps가 0이어도 스토리지를 입력해뒀으면 스토리지 요금은
+ * 계속 붙기 때문에 "needs-input"으로 막지 않고 0으로 보고 계속 계산한다.
+ */
+function computeS3Outcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const storageClass = node.data.s3StorageClass ?? DEFAULT_S3_STORAGE_CLASS;
+  const putRatioPercent = node.data.s3PutRatioPercent ?? DEFAULT_S3_PUT_RATIO_PERCENT;
+  const storageGb = node.data.s3StorageGb;
+  const result = computeS3Cost({ rps, storageClass, putRatioPercent, storageGb });
+
+  const monthlyRequests = result.monthlyPutRequests + result.monthlyGetRequests;
+  const components: CostComponent[] = [
+    {
+      label: "요청(PUT/GET)",
+      quantity: monthlyRequests,
+      unitCostUsd: monthlyRequests > 0 ? result.requestMonthlyCostUsd / monthlyRequests : 0,
+      subtotalUsd: result.requestMonthlyCostUsd,
+    },
+  ];
+  if (result.storageMonthlyCostUsd > 0) {
+    components.push({
+      label: "스토리지(GB-월)",
+      quantity: storageGb ?? 0,
+      unitCostUsd: storageGb && storageGb > 0 ? result.storageMonthlyCostUsd / storageGb : 0,
+      subtotalUsd: result.storageMonthlyCostUsd,
+    });
+  }
+
+  const excludedItemsNote = `스토리지 클래스 ${storageClass}·PUT/COPY/POST/LIST 비율 ${putRatioPercent}%(가정) · ${S3_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(rps === 0 && storageGb === undefined ? { isPartial: true, partialNote: NO_TRAFFIC_PARTIAL_NOTE } : {}),
+  };
+}
+
+const SQS_EXCLUDED_ITEMS_NOTE = "긴 폴링 요금 차이·FIFO 하이 처리량 모드·데이터 전송 요금 미반영";
+
+/**
+ * 10단계: SQS는 API Gateway처럼 고정 요금이 없어서 메시지 RPS가 0이면 실제로 $0이 맞다.
+ */
+function computeSqsOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const messageRps = rpsByNodeId?.get(node.id) ?? 0;
+  const queueType = node.data.sqsQueueType ?? DEFAULT_SQS_QUEUE_TYPE;
+  const requestsPerMessage = node.data.sqsRequestsPerMessage ?? DEFAULT_SQS_REQUESTS_PER_MESSAGE;
+  const result = computeSqsCost({ messageRps, queueType, requestsPerMessage });
+
+  const components: CostComponent[] = [
+    {
+      label: "요청",
+      quantity: result.billableRequests,
+      unitCostUsd: result.billableRequests > 0 ? result.monthlyCostUsd / result.billableRequests : 0,
+      subtotalUsd: result.monthlyCostUsd,
+    },
+  ];
+
+  const excludedItemsNote = `큐 종류 ${queueType}·메시지당 요청 수 ${requestsPerMessage}건(가정) · ${SQS_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(messageRps === 0 ? { isPartial: true, partialNote: NO_TRAFFIC_PARTIAL_NOTE } : {}),
+  };
+}
+
+const SNS_EXCLUDED_ITEMS_NOTE =
+  "이메일·SMS·모바일 푸시 구독 요금 미반영(SQS/Lambda로 가는 선만 무료로 자동 판단, 그 외 연결은 전부 HTTP/HTTPS 유료로 간주)";
+
+/**
+ * 10단계: SNS는 API Gateway/SQS처럼 고정 요금이 없어서 발행 RPS가 0이면 실제로 $0이 맞다.
+ * 구독자 프로토콜은 사용자가 직접 입력하지 않고, 이 토픽에서 나가는 선이 가리키는 노드 타입을 보고
+ * SQS/LAMBDA면 무료, 그 외면 HTTP/HTTPS 유료로 자동 판단한다(성우와 합의한 설계).
+ */
+function computeSnsOutcome(node: FlowNode, nodes: FlowNode[], edges: FlowEdge[], rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const publishRps = rpsByNodeId?.get(node.id) ?? 0;
+  const httpSubscriberCount = countSnsHttpSubscribers(node.id, nodes, edges);
+  const result = computeSnsCost({ publishRps, httpSubscriberCount });
+
+  const components: CostComponent[] = [
+    {
+      label: "발행 요청",
+      quantity: result.billablePublishRequests,
+      unitCostUsd: result.billablePublishRequests > 0 ? result.publishMonthlyCostUsd / result.billablePublishRequests : 0,
+      subtotalUsd: result.publishMonthlyCostUsd,
+    },
+  ];
+  if (result.deliveryMonthlyCostUsd > 0) {
+    components.push({
+      label: "HTTP/HTTPS 전달",
+      quantity: result.billableHttpDeliveries,
+      unitCostUsd: result.billableHttpDeliveries > 0 ? result.deliveryMonthlyCostUsd / result.billableHttpDeliveries : 0,
+      subtotalUsd: result.deliveryMonthlyCostUsd,
+    });
+  }
+
+  const excludedItemsNote = `HTTP/HTTPS 구독자 ${httpSubscriberCount}개(연결된 선 기준 자동 판단) · ${SNS_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(publishRps === 0 ? { isPartial: true, partialNote: NO_TRAFFIC_PARTIAL_NOTE } : {}),
+  };
+}
+
 /**
  * 0단계: costFree 라인에 붙일 안내 문구. 6단계: ECS는 이제 WEB_SERVER와 같은 프리셋 기반 비용이
  * 계산돼서(PRESET_SELECTABLE_TYPES 참고) 더 이상 이 함수를 타지 않는다 — Fargate launch type은
@@ -588,6 +710,8 @@ export function summarizeArchitectureCost(
   let hasResolvedApiGatewayWithDefaultType = false;
   let hasResolvedAppRunnerWithDefaults = false;
   let hasResolvedDynamoDbWithDefaults = false;
+  let hasResolvedS3WithDefaults = false;
+  let hasResolvedSqsWithDefaults = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -653,6 +777,12 @@ export function summarizeArchitectureCost(
       outcome = computeAppRunnerOutcome(node, rpsByNodeId);
     } else if (node.type === "DYNAMODB") {
       outcome = computeDynamoDbOutcome(node, rpsByNodeId);
+    } else if (node.type === "S3") {
+      outcome = computeS3Outcome(node, rpsByNodeId);
+    } else if (node.type === "SQS") {
+      outcome = computeSqsOutcome(node, rpsByNodeId);
+    } else if (node.type === "SNS") {
+      outcome = computeSnsOutcome(node, nodes, edges ?? [], rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -702,6 +832,12 @@ export function summarizeArchitectureCost(
           node.data.dynamoDbConsistency === undefined)
       ) {
         hasResolvedDynamoDbWithDefaults = true;
+      }
+      if (node.type === "S3" && (node.data.s3StorageClass === undefined || node.data.s3PutRatioPercent === undefined)) {
+        hasResolvedS3WithDefaults = true;
+      }
+      if (node.type === "SQS" && (node.data.sqsQueueType === undefined || node.data.sqsRequestsPerMessage === undefined)) {
+        hasResolvedSqsWithDefaults = true;
       }
     } else {
       isLowerBound = true;
@@ -758,6 +894,18 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "DynamoDB",
       note: `아이템 크기 ${DEFAULT_DYNAMODB_ITEM_SIZE_KB}KB·쓰기 비율 ${DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT}%·일관성 ${DEFAULT_DYNAMODB_CONSISTENCY} 중 직접 지정하지 않은 값이 있어요(가정값)`,
+    });
+  }
+  if (hasResolvedS3WithDefaults) {
+    costAssumptions.push({
+      label: "S3",
+      note: `스토리지 클래스 ${DEFAULT_S3_STORAGE_CLASS}·PUT/COPY/POST/LIST 비율 ${DEFAULT_S3_PUT_RATIO_PERCENT}% 중 직접 지정하지 않은 값이 있어요(가정값)`,
+    });
+  }
+  if (hasResolvedSqsWithDefaults) {
+    costAssumptions.push({
+      label: "SQS",
+      note: `큐 종류 ${DEFAULT_SQS_QUEUE_TYPE}·메시지당 요청 수 ${DEFAULT_SQS_REQUESTS_PER_MESSAGE}건 중 직접 지정하지 않은 값이 있어요(가정값)`,
     });
   }
 

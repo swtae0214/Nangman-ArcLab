@@ -761,3 +761,241 @@ export function computeDynamoDbCost(input: DynamoDbCostInput): DynamoDbCostResul
     monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
   };
 }
+
+// ── S3 (Simple Storage Service) ─────────────────────────────────────────
+
+/**
+ * 10단계: S3는 스토리지 클래스별로 "저장료(GB-월)"와 "요청료(PUT/COPY/POST/LIST vs GET/기타)"가
+ * 각각 다른 단가 구조다. 이번 구현 범위는 성우 결정(2026-12-16)에 따라 Standard/Standard-IA/
+ * Glacier(클래식) 3개 클래스로 좁힌다(Standard-IA의 One Zone 변형, Glacier Instant
+ * Retrieval/Deep Archive 변형, Intelligent-Tiering은 제외).
+ *
+ * Glacier(클래식)의 검색(Retrieval) 요금(Expedited/Standard/Bulk 티어별 GB당 단가)과 최소 90일
+ * 저장 보장 위반 시 조기 삭제 수수료는 이번 구현에서 제외한다(성우 결정, 2026-12-16 — 6절
+ * 백로그로 남긴다) — 저장료 + 요청료만 반영한다.
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode "AmazonS3"):
+ * - Standard 저장료(SKU "WP9ANXZGBYYSGJEA", usagetype "TimedStorage-ByteHrs"): 첫 50TB(0~51,200GB)
+ *   $0.023/GB, 다음 450TB(51,200~512,000GB) $0.022/GB, 500TB(512,000GB) 초과 $0.021/GB.
+ * - Standard 요청료: PUT/COPY/POST/LIST(SKU "E9YHNFENF4XQBZR6", usagetype "Requests-Tier1")
+ *   1,000건당 $0.005 / GET·기타(SKU "ZWQ6Q48CRJXX4FXE", usagetype "Requests-Tier2") 10,000건당
+ *   $0.004.
+ * - Standard-IA 저장료(SKU "379GYJUQ5WFBUYGM", usagetype "TimedStorage-SIA-ByteHrs") 전구간
+ *   $0.0125/GB(누진 구간 없음). 요청료: PUT/COPY/POST/LIST(SKU "FNYHUPR3T466JJYM") 1,000건당
+ *   $0.01 / GET·기타(SKU "GWU4HUHFNSRYMYNK") 10,000건당 $0.01.
+ * - Glacier(클래식) 저장료(SKU "ZGASJWMFVH7NM8RK", usagetype "TimedStorage-GlacierByteHrs")
+ *   전구간 $0.0036/GB. 요청료: PUT(SKU "ETMMA5922DBD756V") 1,000건당 $0.03 / GET·기타(SKU
+ *   "MCSM8FJDHGJSZXJQ") 10,000건당 $0.004.
+ *
+ * S3 Price List에는 상시 무료 제공량이 없다(신규 가입 12개월 한정 프리티어만 있고, 이 프로젝트의
+ * 기존 정책상 그런 한시적 혜택은 반영하지 않는다 — EC2/RDS 프리셋 타입과 동일한 정책).
+ * 출처: https://aws.amazon.com/s3/pricing/
+ */
+export type S3StorageClass = "STANDARD" | "STANDARD_IA" | "GLACIER";
+/** AWS 콘솔이 새 버킷을 만들 때 기본으로 선택하는 클래스. */
+export const DEFAULT_S3_STORAGE_CLASS: S3StorageClass = "STANDARD";
+
+/**
+ * 성우 결정(2026-12-16): DynamoDB의 쓰기 비율과 같은 패턴 — 전체 요청 중 "쓰기 계열(PUT/COPY/
+ * POST/LIST)" 비율. 기본값은 정적 자산 호스팅처럼 읽기(GET) 위주인 워크로드를 가정(가정값).
+ */
+export const DEFAULT_S3_PUT_RATIO_PERCENT = 10;
+
+const S3_STANDARD_STORAGE_TIERS: { upToGb: number; usdPerGb: number }[] = [
+  { upToGb: 51_200, usdPerGb: 0.023 },
+  { upToGb: 512_000, usdPerGb: 0.022 },
+  { upToGb: Infinity, usdPerGb: 0.021 },
+];
+
+function computeTieredS3StorageCostUsd(storageGb: number): number {
+  let remaining = storageGb;
+  let previousThreshold = 0;
+  let cost = 0;
+  for (const tier of S3_STANDARD_STORAGE_TIERS) {
+    const tierSizeGb = tier.upToGb - previousThreshold;
+    const gbInTier = Math.min(remaining, tierSizeGb);
+    cost += gbInTier * tier.usdPerGb;
+    remaining -= gbInTier;
+    previousThreshold = tier.upToGb;
+    if (remaining <= 0) break;
+  }
+  return cost;
+}
+
+const S3_STANDARD_IA_STORAGE_GB_MONTH_USD = 0.0125;
+const S3_GLACIER_STORAGE_GB_MONTH_USD = 0.0036;
+
+const S3_PUT_COST_PER_REQUEST_USD: Record<S3StorageClass, number> = {
+  STANDARD: 0.000005,
+  STANDARD_IA: 0.00001,
+  GLACIER: 0.00003,
+};
+const S3_GET_COST_PER_REQUEST_USD: Record<S3StorageClass, number> = {
+  STANDARD: 0.0000004,
+  STANDARD_IA: 0.0000001,
+  GLACIER: 0.0000004,
+};
+
+export interface S3CostInput {
+  /** 이 S3 노드로 들어오는 RPS(PUT+GET 합계). */
+  rps: number;
+  storageClass: S3StorageClass;
+  /** 전체 요청 중 PUT/COPY/POST/LIST 비율(%, 0~100). 나머지는 GET/기타로 본다. */
+  putRatioPercent: number;
+  /** 버킷에 저장된 데이터량(GB). 비워두면(undefined) 스토리지 요금은 0으로 본다(하한값 원칙). */
+  storageGb?: number;
+}
+
+export interface S3CostResult {
+  monthlyPutRequests: number;
+  monthlyGetRequests: number;
+  requestMonthlyCostUsd: number;
+  storageMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeS3Cost(input: S3CostInput): S3CostResult {
+  const putRatio = Math.min(100, Math.max(0, input.putRatioPercent)) / 100;
+  const putRps = input.rps * putRatio;
+  const getRps = input.rps * (1 - putRatio);
+
+  const monthlyPutRequests = putRps * SECONDS_PER_MONTH;
+  const monthlyGetRequests = getRps * SECONDS_PER_MONTH;
+
+  const requestMonthlyCostUsd =
+    monthlyPutRequests * S3_PUT_COST_PER_REQUEST_USD[input.storageClass] +
+    monthlyGetRequests * S3_GET_COST_PER_REQUEST_USD[input.storageClass];
+
+  const storageGb = input.storageGb ?? 0;
+  let storageMonthlyCostUsd: number;
+  if (input.storageClass === "STANDARD") {
+    storageMonthlyCostUsd = computeTieredS3StorageCostUsd(storageGb);
+  } else if (input.storageClass === "STANDARD_IA") {
+    storageMonthlyCostUsd = storageGb * S3_STANDARD_IA_STORAGE_GB_MONTH_USD;
+  } else {
+    storageMonthlyCostUsd = storageGb * S3_GLACIER_STORAGE_GB_MONTH_USD;
+  }
+
+  const monthlyCostUsd = requestMonthlyCostUsd + storageMonthlyCostUsd;
+
+  return {
+    monthlyPutRequests: Math.round(monthlyPutRequests * 100) / 100,
+    monthlyGetRequests: Math.round(monthlyGetRequests * 100) / 100,
+    requestMonthlyCostUsd: Math.round(requestMonthlyCostUsd * 100) / 100,
+    storageMonthlyCostUsd: Math.round(storageMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}
+
+// ── SQS (Simple Queue Service) ──────────────────────────────────────────
+
+/**
+ * 10단계: SQS는 "메시지" 자체가 아니라 "API 요청"(SendMessage/ReceiveMessage/DeleteMessage 등
+ * 각각 1건) 단위로 과금된다. 메시지 1건이 보통 몇 번의 요청을 발생시키는지는 폴링 방식/배치
+ * 설정에 따라 갈려서, App Runner의 동시성 필드와 같은 패턴으로 기본값(3건 = Send+Receive+Delete)을
+ * 두고 사용자가 직접 바꿀 수 있게 한다(성우 결정, 2026-12-16).
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode
+ * "AWSQueueService"): 표준 큐(SKU "8RN6B8U4MERHRXP3") 100만 건당 $0.40, FIFO 큐(SKU
+ * "624ZQ7K46KHFAD9Y") 100만 건당 $0.50. 무료 제공량(SKU "MNCJEPJRCSC9RFY2") 월 100만 건 —
+ * Lambda처럼 리전/큐 전체에 걸친 상시(12개월 한정이 아닌) 무료 제공량이라 반영한다(Lambda/CDN과
+ * 같은 정책, 성우 결정 2026-12-11 연장 적용).
+ * 출처: https://aws.amazon.com/sqs/pricing/
+ */
+export type SqsQueueType = "STANDARD" | "FIFO";
+/** AWS 콘솔이 새 큐를 만들 때 기본으로 선택하는 종류. */
+export const DEFAULT_SQS_QUEUE_TYPE: SqsQueueType = "STANDARD";
+/** 메시지 1건당 평균 API 요청 수 기본값 — Send + Receive + Delete 3단계 기준(가정값). */
+export const DEFAULT_SQS_REQUESTS_PER_MESSAGE = 3;
+
+export const SQS_STANDARD_PER_MILLION_REQUESTS_USD = 0.4;
+export const SQS_FIFO_PER_MILLION_REQUESTS_USD = 0.5;
+export const SQS_FREE_REQUESTS_PER_MONTH = 1_000_000;
+
+export interface SqsCostInput {
+  /** 이 큐로 들어오는 메시지 RPS(요청이 아니라 메시지 기준). */
+  messageRps: number;
+  queueType: SqsQueueType;
+  /** 메시지 1건당 평균 API 요청 수(Send+Receive+Delete 등 합계). */
+  requestsPerMessage: number;
+}
+
+export interface SqsCostResult {
+  monthlyRequests: number;
+  billableRequests: number;
+  monthlyCostUsd: number;
+}
+
+export function computeSqsCost(input: SqsCostInput): SqsCostResult {
+  const monthlyRequests = input.messageRps * input.requestsPerMessage * SECONDS_PER_MONTH;
+  const billableRequests = Math.max(0, monthlyRequests - SQS_FREE_REQUESTS_PER_MONTH);
+  const ratePerMillion = input.queueType === "FIFO" ? SQS_FIFO_PER_MILLION_REQUESTS_USD : SQS_STANDARD_PER_MILLION_REQUESTS_USD;
+  const monthlyCostUsd = (billableRequests / 1_000_000) * ratePerMillion;
+
+  return {
+    monthlyRequests: Math.round(monthlyRequests * 100) / 100,
+    billableRequests: Math.round(billableRequests * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}
+
+// ── SNS (Simple Notification Service) ───────────────────────────────────
+
+/**
+ * 10단계: SNS 비용은 "발행(Publish) 요청" + "구독자별 전달(Delivery)" 두 축이다. 전달 요금은
+ * 구독 프로토콜마다 다른데, SQS/Lambda 구독은 완전히 무료이고 HTTP/HTTPS 구독만 과금된다(이메일/
+ * SMS/모바일 푸시는 범위 밖 — 성우와 합의한 설계: "연결된 선 구조로 자동 판단", 2026-12-16).
+ * 그래서 사용자가 프로토콜을 직접 입력하는 필드 없이, 이 노드의 출력 엣지가 가리키는 타입을 보고
+ * SQS/LAMBDA면 무료, 그 외(HTTP API 서버 역할을 하는 타입들)면 HTTP/HTTPS 유료로 자동 분류한다
+ * (node-cost.ts/cost.util.ts가 traffic-rps.ts의 countSnsHttpSubscribers로 센 구독자 수를 넘긴다).
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode "AmazonSNS"):
+ * 발행 요청(SKU "QDX8G2WMY9NPXXPG") 월 100만 건 무료 이후 100만 건당 $0.50. HTTP/HTTPS 전달
+ * (SKU "5N4XS8YGXD4JGDTN") 월 10만 건 무료 이후 10만 건당 $0.06(=100만 건당 $0.60). SQS 전달
+ * (SKU "RN6V7ZMAAKU36Y77")과 Lambda 전달(SKU "CT2KS3UK2VVZNU7J")은 "요금 없음"이라고 가격표에
+ * 명시돼 있다. 발행 무료 제공량은 Lambda/SQS처럼 상시(12개월 한정이 아닌) 혜택이라 반영한다.
+ * 출처: https://aws.amazon.com/sns/pricing/
+ */
+export const SNS_PUBLISH_PER_MILLION_REQUESTS_USD = 0.5;
+export const SNS_FREE_PUBLISH_REQUESTS_PER_MONTH = 1_000_000;
+export const SNS_HTTP_DELIVERY_PER_MILLION_USD = 0.6;
+export const SNS_FREE_HTTP_DELIVERIES_PER_MONTH = 100_000;
+
+export interface SnsCostInput {
+  /** 이 SNS 토픽으로 들어오는 발행 RPS. */
+  publishRps: number;
+  /** HTTP/HTTPS로 과금되는 구독자 수(SQS/Lambda 구독은 무료라 여기 안 들어간다). */
+  httpSubscriberCount: number;
+}
+
+export interface SnsCostResult {
+  monthlyPublishRequests: number;
+  billablePublishRequests: number;
+  publishMonthlyCostUsd: number;
+  monthlyHttpDeliveries: number;
+  billableHttpDeliveries: number;
+  deliveryMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeSnsCost(input: SnsCostInput): SnsCostResult {
+  const monthlyPublishRequests = input.publishRps * SECONDS_PER_MONTH;
+  const billablePublishRequests = Math.max(0, monthlyPublishRequests - SNS_FREE_PUBLISH_REQUESTS_PER_MONTH);
+  const publishMonthlyCostUsd = (billablePublishRequests / 1_000_000) * SNS_PUBLISH_PER_MILLION_REQUESTS_USD;
+
+  const monthlyHttpDeliveries = monthlyPublishRequests * input.httpSubscriberCount;
+  const billableHttpDeliveries = Math.max(0, monthlyHttpDeliveries - SNS_FREE_HTTP_DELIVERIES_PER_MONTH);
+  const deliveryMonthlyCostUsd = (billableHttpDeliveries / 1_000_000) * SNS_HTTP_DELIVERY_PER_MILLION_USD;
+
+  const monthlyCostUsd = publishMonthlyCostUsd + deliveryMonthlyCostUsd;
+
+  return {
+    monthlyPublishRequests: Math.round(monthlyPublishRequests * 100) / 100,
+    billablePublishRequests: Math.round(billablePublishRequests * 100) / 100,
+    publishMonthlyCostUsd: Math.round(publishMonthlyCostUsd * 100) / 100,
+    monthlyHttpDeliveries: Math.round(monthlyHttpDeliveries * 100) / 100,
+    billableHttpDeliveries: Math.round(billableHttpDeliveries * 100) / 100,
+    deliveryMonthlyCostUsd: Math.round(deliveryMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}

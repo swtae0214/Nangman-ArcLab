@@ -78,6 +78,9 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
  * 7단계: APP_RUNNER(usage-based: Active 인스턴스 vCPU-시간+GB-시간 + Provisioned 최소 인스턴스
  * GB-시간, FARGATE처럼 vCPU/메모리를 직접 고름)를 추가했다. 9단계: DYNAMODB(usage-based: On-Demand
  * 모드, 쓰기/읽기 요청 단위(WRU/RRU) + 스토리지 GB-월 — Provisioned 모드는 범위 밖, 백로그)를
+ * 추가했다. 10단계: S3(usage-based: 스토리지 클래스별 저장료 + 요청료 — Standard/Standard-IA/
+ * Glacier 3개 클래스만, Glacier 검색 요금은 범위 밖), SQS(usage-based: 요청당 과금, 메시지당
+ * 요청 배수 적용), SNS(usage-based: 발행 요청 + 구독자별 전달 요금, SQS/Lambda 구독은 무료)를
  * 추가했다.
  */
 export const COST_RELEVANT_TYPES: ComponentType[] = [
@@ -90,6 +93,9 @@ export const COST_RELEVANT_TYPES: ComponentType[] = [
   "API_GATEWAY",
   "APP_RUNNER",
   "DYNAMODB",
+  "S3",
+  "SQS",
+  "SNS",
 ];
 
 /**

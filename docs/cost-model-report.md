@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand) 비용 계산 구현 반영)
+작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand)·S3·SQS·SNS 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -151,6 +151,42 @@ RRU/요청 = ceil(아이템 크기(KB) / 4KB) × (강한 일관성이면 1, 최�
 - 트랜잭션 읽기/쓰기(단가 2배)·백업·PITR(Point-in-Time Recovery)·Streams·Global Tables 요금은 범위 밖(백로그) — 이 캔버스에 트랜잭션 여부를 구분할 입력이 없고, 나머지는 부가 기능이라 아키텍처 설계/트래픽 비용이라는 범위 밖으로 본다.
 - 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonDynamoDB` 서비스, SKU `FGXVD96DKJMUASY3`(Write Request Units, usagetype `WriteRequestUnits`, $0.625/백만)/`4W4ZMC46EHE8XTTZ`(Read Request Units, usagetype `ReadRequestUnits`, $0.125/백만)/`F3E2EDSYC6ZNW7XP`(TimedStorage-ByteHrs, 첫 25GB-월 무료 이후 $0.25/GB-월))로 확인. 공식 가격 페이지(https://aws.amazon.com/dynamodb/pricing/on-demand/)의 "On-Demand 간단 예시"(3.55M 쓰기 → $2.22, 3.55M 읽기 → $0.44)와 교차 검증 완료 — 아이템 크기 1KB·강한 일관성 읽기로 계산하면 정확히 같은 숫자가 나온다.
 
+### 2.11 S3 — Standard/Standard-IA/Glacier 3개 클래스, 사용량 기반(10단계, 가장 최근 추가)
+```
+PUT RPS = RPS × PUT 비율(%)            GET RPS = RPS × (1 − PUT 비율(%))
+요청 비용 = PUT 월 건수 × 클래스별 PUT 단가 + GET 월 건수 × 클래스별 GET 단가
+스토리지 비용 = Standard면 누진 구간(50TB/500TB 경계) 적용, Standard-IA·Glacier는 GB당 정액
+월 비용 = 요청 비용 + 스토리지 비용
+```
+- **스토리지 클래스는 Standard/Standard-IA/Glacier(클래식) 3개만 지원**(성우 결정, 2026-12-16) — One Zone-IA, Glacier Instant Retrieval/Deep Archive, Intelligent-Tiering은 범위 밖.
+- **Glacier의 검색(Retrieval) 요금과 최소 90일 저장 보장 조기 삭제 수수료는 범위 밖**(성우 결정, 2026-12-16, 6절 백로그) — Expedited/Standard/Bulk 속도별로 GB당 단가가 또 갈려서 복잡도가 크다는 이유로, 저장료+요청료만 우선 반영하고 검색 요금은 나중에 추가하기로 했다.
+- PUT/COPY/POST/LIST 비율(%)은 DynamoDB 쓰기 비율과 같은 패턴 — 기본값 10%(정적 자산 호스팅처럼 GET 위주 워크로드 가정)를 제공하되 직접 바꿀 수 있다. 저장 데이터량(GB)은 DynamoDB와 같은 하한값 원칙(비워두면 $0).
+- S3는 CDN 없이 USER와 바로 연결해 정적 자산을 서빙하는 구성이 흔해서, `INTERNET_EGRESS_ELIGIBLE_TYPES`(2.7절)에도 추가했다 — DynamoDB/SQS/SNS는 데이터 저장소·메시징 백엔드 성격이라 추가하지 않았다.
+- S3 Price List에는 상시 무료 제공량이 없다(신규 가입 12개월 한정 프리티어만 있고, 이 프로젝트의 기존 정책상(3절 "프리셋 기반 타입" 참고) 그런 한시적 혜택은 반영하지 않는다).
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonS3` 서비스): Standard 저장료(SKU `WP9ANXZGBYYSGJEA`) 첫 50TB(0~51,200GB) $0.023/GB, 다음 450TB(51,200~512,000GB) $0.022/GB, 500TB 초과 $0.021/GB. Standard 요청료: PUT/COPY/POST/LIST(SKU `E9YHNFENF4XQBZR6`) 1,000건당 $0.005, GET·기타(SKU `ZWQ6Q48CRJXX4FXE`) 10,000건당 $0.004. Standard-IA 저장료(SKU `379GYJUQ5WFBUYGM`) 전구간 $0.0125/GB, 요청료: PUT 계열(SKU `FNYHUPR3T466JJYM`) 1,000건당 $0.01, GET·기타(SKU `GWU4HUHFNSRYMYNK`) 10,000건당 $0.01. Glacier(클래식) 저장료(SKU `ZGASJWMFVH7NM8RK`) 전구간 $0.0036/GB, 요청료: PUT(SKU `ETMMA5922DBD756V`) 1,000건당 $0.03, GET·기타(SKU `MCSM8FJDHGJSZXJQ`) 10,000건당 $0.004.
+
+### 2.12 SQS — 요청 기반(10단계, 가장 최근 추가)
+```
+월 요청 수 = 메시지 RPS × 메시지당 요청 수 × 730시간 × 3600
+월 비용 = max(0, 월 요청 수 − 100만) ÷ 1,000,000 × (표준 $0.40 또는 FIFO $0.50)
+```
+- **메시지당 요청 수는 기본값 3건**(Send+Receive+Delete, 성우 결정, 2026-12-16) — 폴링 방식/배치 설정에 따라 실제 값이 갈리기 때문에 App Runner의 동시성 필드와 같은 패턴으로 직접 바꿀 수 있게 했다.
+- 큐 종류(Standard/FIFO)는 사용자가 직접 고른다 — 기본값은 AWS가 새 큐에 권장하는 Standard.
+- **무료 제공량(월 100만 건)은 상시(12개월 한정이 아닌) 혜택**이라 Lambda/CDN과 같은 정책으로 반영한다.
+- 긴 폴링 요금 차이·FIFO 하이 처리량 모드·데이터 전송 요금은 범위 밖.
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AWSQueueService` 서비스, SKU `8RN6B8U4MERHRXP3`(표준, 100만 건당 $0.40)/`624ZQ7K46KHFAD9Y`(FIFO, 100만 건당 $0.50)/`MNCJEPJRCSC9RFY2`(무료 제공량, 월 100만 건)).
+
+### 2.13 SNS — 발행 + 구독자별 전달, 사용량 기반(10단계, 가장 최근 추가)
+```
+발행 비용 = max(0, 월 발행 건수 − 100만) ÷ 1,000,000 × $0.50
+HTTP/HTTPS 전달 비용 = max(0, 월 발행 건수 × HTTP 구독자 수 − 10만) ÷ 1,000,000 × $0.60
+월 비용 = 발행 비용 + HTTP/HTTPS 전달 비용
+```
+- **구독자 프로토콜은 사용자가 직접 입력하지 않고, 이 토픽에서 나가는 선이 가리키는 노드 타입을 보고 자동 판단한다**(성우 결정, 2026-12-16, "연결된 선 구조로 자동 판단") — SQS/LAMBDA로 가는 선은 무료, 그 외(API Gateway 등)로 가는 선은 전부 HTTP/HTTPS 유료로 센다. 이메일/SMS/모바일 푸시는 이 캔버스에 해당 컴포넌트 타입이 없어서 범위 밖.
+- 새 필드 없이 `traffic-rps.ts`의 `countSnsHttpSubscribers`(엣지만 보고 판단하는 `computeDirectToUserNodeIds`와 같은 패턴)로 구현했다.
+- 발행 무료 제공량(월 100만 건)·HTTP 전달 무료 제공량(월 10만 건) 둘 다 상시 혜택이라 반영한다.
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonSNS` 서비스, SKU `QDX8G2WMY9NPXXPG`(발행, 월 100만 건 무료 이후 100만 건당 $0.50)/`5N4XS8YGXD4JGDTN`(HTTP/HTTPS 전달, 월 10만 건 무료 이후 10만 건당 $0.06=100만 건당 $0.60)/`RN6V7ZMAAKU36Y77`(SQS 전달, 요금 없음)/`CT2KS3UK2VVZNU7J`(Lambda 전달, 요금 없음)).
+
 ---
 
 ## 3. 계산에 아예 들어가지 않는 것 (3가지 성격이 다름)
@@ -158,7 +194,7 @@ RRU/요청 = ceil(아이템 크기(KB) / 4KB) × (강한 일관성이면 1, 최�
 | 성격 | 예시 | 처리 방식 |
 |---|---|---|
 | **AWS가 이 타입 자체에 요금을 안 매김** (`costFree`) | USER, VPC, Subnet, IAM, TEXT_BOX, Auto Scaling Group 등 | 비용 탭 "계산 대상" 분모에서 제외(합계·분모 모두 안 건드림) |
-| **지원 목록에 아직 없는 타입** (`not-supported`) | S3, SQS, SNS 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
+| **지원 목록에 아직 없는 타입** (`not-supported`) | EventBridge, Kinesis Data Streams 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절, S3/SQS/SNS는 2.11~2.13절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
 | **지원은 하지만 입력이 부족해서 못 구함** (`needs-preset`/`needs-input`) | 프리셋 안 고름, Fargate vCPU 안 고름, ALB 연결당 요청수 없음 | 하한값 처리, 이유별 안내 문구 |
 
 ---
@@ -211,3 +247,4 @@ DynamoDB 인스펙터로 아이템 크기 등을 바꿔 저장하려 하니 "저
 5. ~~ECS(컨테이너 노드)의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료. 이 캔버스의 `ECS` 노드는 "EC2 launch type"을 뜻해서(2.1절 참고), 새 가격 조사 없이 `WEB_SERVER`와 같은 EC2 인스턴스 프리셋·가격을 그대로 재사용했다.
 6. ~~App Runner의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.9절 참고). ~~`ELASTIC_BEANSTALK`는 여전히 기본 비용 계산이 없다~~ — 2026-12-16 구현 완료(2.1절 참고). ECS와 같은 이유로 `WEB_SERVER`의 EC2 프리셋을 재사용했다.
 7. ~~DynamoDB의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.10절 참고, On-Demand 모드만). **DynamoDB Provisioned 모드**(WCU/RCU 예약 + 오토스케일링)는 이 캔버스에 없는 새로운 입력 개념(용량 예약치, 오토스케일링 목표)이 필요해서 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(아이템 크기·읽기쓰기비율 가정)은 나중에 Provisioned을 추가할 때도 재사용 가능하다.
+8. ~~S3/SQS/SNS의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.11~2.13절 참고). **S3 Glacier의 검색(Retrieval) 요금과 조기 삭제 수수료**는 Expedited/Standard/Bulk 속도별 복잡도 때문에 범위 밖으로 남겼다(성우 결정, 2026-12-16) — 저장료+요청료만 우선 반영. **SNS의 이메일/SMS/모바일 푸시 구독 요금**도 이 캔버스에 해당 컴포넌트 타입이 없어서 범위 밖(SQS/Lambda 구독만 자동으로 무료 판정, 그 외는 전부 HTTP/HTTPS 유료로 간주).

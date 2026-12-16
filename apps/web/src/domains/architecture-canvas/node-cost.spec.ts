@@ -561,9 +561,103 @@ describe("summarizeArchitectureCost — 9단계: DYNAMODB(On-Demand)", () => {
   });
 });
 
+describe("summarizeArchitectureCost — 10단계: S3", () => {
+  it("트래픽이 없고 스토리지도 안 정했으면 월 비용 $0이고 트래픽 없음으로 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("s3-1", "S3")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBe(0);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("트래픽이 있으면 요청(PUT/GET) 구성요소가 생기고 비용이 0보다 크다", () => {
+    const nodes = [node("s3-1", "S3", { label: "Bucket" })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["s3-1", 100]]));
+    const line = summary.lines[0]!;
+
+    expect(line.monthlyCostUsd).toBeGreaterThan(0);
+    expect(line.components?.some((c) => c.label === "요청(PUT/GET)")).toBe(true);
+  });
+
+  it("트래픽이 없어도 스토리지를 정했으면 그만큼 과금되고 isPartial은 켜지지 않는다", () => {
+    const nodes = [node("s3-1", "S3", { label: "Bucket", s3StorageGb: 100 })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS);
+    const line = summary.lines[0]!;
+
+    // 100GB × $0.023/GB(Standard 첫 구간) = $2.30
+    expect(line.monthlyCostUsd).toBeCloseTo(2.3, 1);
+    expect(line.isPartial).toBeUndefined();
+  });
+
+  it("스토리지 클래스를 안 정하면 costAssumptions에 S3 기본값 안내가 들어간다", () => {
+    const withDefaults = summarizeArchitectureCost([node("s3-1", "S3", { label: "Bucket" })], PRESETS, new Map([["s3-1", 100]]));
+    expect(withDefaults.costAssumptions.some((a) => a.label === "S3")).toBe(true);
+
+    const withExplicit = summarizeArchitectureCost(
+      [node("s3-1", "S3", { label: "Bucket", s3StorageClass: "GLACIER", s3PutRatioPercent: 50 })],
+      PRESETS,
+      new Map([["s3-1", 100]]),
+    );
+    expect(withExplicit.costAssumptions.some((a) => a.label === "S3")).toBe(false);
+  });
+});
+
+describe("summarizeArchitectureCost — 10단계: SQS", () => {
+  it("메시지 트래픽이 없으면 월 비용 $0이고 트래픽 없음으로 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("sqs-1", "SQS")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBe(0);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("무료 제공량(월 100만 건)을 넘는 트래픽은 과금된다", () => {
+    const nodes = [node("sqs-1", "SQS", { label: "Queue" })];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["sqs-1", 100]]));
+    expect(summary.lines[0]!.monthlyCostUsd).toBeGreaterThan(0);
+  });
+
+  it("FIFO 큐는 같은 트래픽에서 표준 큐보다 더 비싸다", () => {
+    const summaryStandard = summarizeArchitectureCost(
+      [node("sqs-1", "SQS", { label: "Queue", sqsQueueType: "STANDARD" })],
+      PRESETS,
+      new Map([["sqs-1", 1000]]),
+    );
+    const summaryFifo = summarizeArchitectureCost(
+      [node("sqs-1", "SQS", { label: "Queue", sqsQueueType: "FIFO" })],
+      PRESETS,
+      new Map([["sqs-1", 1000]]),
+    );
+    expect(summaryFifo.lines[0]!.monthlyCostUsd!).toBeGreaterThan(summaryStandard.lines[0]!.monthlyCostUsd!);
+  });
+});
+
+describe("summarizeArchitectureCost — 10단계: SNS", () => {
+  it("발행 트래픽이 없으면 월 비용 $0이고 트래픽 없음으로 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("sns-1", "SNS")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBe(0);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("SQS로만 나가는 선은 전달 요금 구성요소가 안 생긴다(발행 요금만)", () => {
+    const nodes = [node("sns-1", "SNS", { label: "Topic" }), node("sqs-1", "SQS", { label: "Queue" })];
+    const edges = [{ id: "e1", source: "sns-1", target: "sqs-1" }];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["sns-1", 10]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "sns-1")!;
+    expect(line.components?.some((c) => c.label === "HTTP/HTTPS 전달")).toBe(false);
+  });
+
+  it("HTTP/HTTPS로 나가는 선(SQS/Lambda 아님)이 있으면 전달 요금 구성요소가 추가된다", () => {
+    const nodes = [node("sns-1", "SNS", { label: "Topic" }), node("api-1", "API_GATEWAY", { label: "API" })];
+    const edges = [{ id: "e1", source: "sns-1", target: "api-1" }];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["sns-1", 10]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "sns-1")!;
+    expect(line.components?.some((c) => c.label === "HTTP/HTTPS 전달")).toBe(true);
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
-  it("COST_RELEVANT_TYPES에 없는 타입(S3)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
-    const summary = summarizeArchitectureCost([node("fn1", "S3")], PRESETS);
+  it("COST_RELEVANT_TYPES에 없는 타입(EVENTBRIDGE)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("fn1", "EVENTBRIDGE")], PRESETS);
 
     expect(summary.lines).toHaveLength(1);
     expect(summary.eligibleCount).toBe(1);

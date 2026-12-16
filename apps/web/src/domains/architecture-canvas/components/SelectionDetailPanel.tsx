@@ -19,6 +19,8 @@ import { LambdaInspectorSection } from "./LambdaInspectorSection";
 import { LoadBalancerInspectorSection } from "./LoadBalancerInspectorSection";
 import { NatGatewayInspectorSection } from "./NatGatewayInspectorSection";
 import { QueueInspectorSection } from "./QueueInspectorSection";
+import { S3InspectorSection } from "./S3InspectorSection";
+import { SqsInspectorSection } from "./SqsInspectorSection";
 import { WhatIfRemovePanel } from "./WhatIfRemovePanel";
 
 interface SelectionDetailPanelProps {
@@ -58,6 +60,11 @@ interface SelectionDetailPanelProps {
       dynamoDbWriteRatioPercent?: number;
       dynamoDbConsistency?: "EVENTUAL" | "STRONG";
       dynamoDbStorageGb?: number;
+      s3StorageClass?: "STANDARD" | "STANDARD_IA" | "GLACIER";
+      s3PutRatioPercent?: number;
+      s3StorageGb?: number;
+      sqsQueueType?: "STANDARD" | "FIFO";
+      sqsRequestsPerMessage?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -483,6 +490,14 @@ export function SelectionDetailPanel({
 
       {elementInfo.type === "DYNAMODB" && (
         <DynamoDbInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
+      )}
+
+      {elementInfo.type === "S3" && (
+        <S3InspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
+      )}
+
+      {elementInfo.type === "SQS" && (
+        <SqsInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
       )}
 
       <IamInspectorSection elementInfo={elementInfo} onUpdateIamBlockedTargets={onUpdateIamBlockedTargets} onFocusNodes={onFocusNodes} />

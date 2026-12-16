@@ -82,6 +82,16 @@ export interface FlowNodeData extends Record<string, unknown> {
   dynamoDbConsistency?: "EVENTUAL" | "STRONG";
   /** 9단계: DYNAMODB 전용 — 테이블에 저장된 데이터량(GB). 비워두면 스토리지 요금은 0으로 본다. */
   dynamoDbStorageGb?: number;
+  /** 10단계: S3 전용 — 스토리지 클래스. 비워두면 기본값(STANDARD)으로 계산한다. */
+  s3StorageClass?: "STANDARD" | "STANDARD_IA" | "GLACIER";
+  /** 10단계: S3 전용 — 전체 요청 중 PUT/COPY/POST/LIST 비율(%). 비워두면 기본값(10%, 가정)으로 계산한다. */
+  s3PutRatioPercent?: number;
+  /** 10단계: S3 전용 — 버킷에 저장된 데이터량(GB). 비워두면 스토리지 요금은 0으로 본다. */
+  s3StorageGb?: number;
+  /** 10단계: SQS 전용 — 큐 종류. 비워두면 기본값(STANDARD)으로 계산한다. */
+  sqsQueueType?: "STANDARD" | "FIFO";
+  /** 10단계: SQS 전용 — 메시지 1건당 평균 API 요청 수. 비워두면 기본값(3건)으로 계산한다. */
+  sqsRequestsPerMessage?: number;
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -188,6 +198,16 @@ export interface SelectedElementInfo {
   dynamoDbConsistency?: "EVENTUAL" | "STRONG";
   /** 9단계: DYNAMODB 노드일 때만 값이 있다 — 테이블에 저장된 데이터량(GB). */
   dynamoDbStorageGb?: number;
+  /** 10단계: S3 노드일 때만 값이 있다 — 스토리지 클래스. */
+  s3StorageClass?: "STANDARD" | "STANDARD_IA" | "GLACIER";
+  /** 10단계: S3 노드일 때만 값이 있다 — 전체 요청 중 PUT/COPY/POST/LIST 비율(%). */
+  s3PutRatioPercent?: number;
+  /** 10단계: S3 노드일 때만 값이 있다 — 버킷에 저장된 데이터량(GB). */
+  s3StorageGb?: number;
+  /** 10단계: SQS 노드일 때만 값이 있다 — 큐 종류. */
+  sqsQueueType?: "STANDARD" | "FIFO";
+  /** 10단계: SQS 노드일 때만 값이 있다 — 메시지 1건당 평균 API 요청 수. */
+  sqsRequestsPerMessage?: number;
   /**
    * 15단계: 컴퓨트 노드일 때만 값이 있다 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로
    * 호출하는 대상(S3/SQS 등) 각각이 그 역할에서 막혀 있는지. 디자인 검토 피드백: 권한의 주체는
@@ -257,6 +277,11 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         dynamoDbWriteRatioPercent: node.data.dynamoDbWriteRatioPercent,
         dynamoDbConsistency: node.data.dynamoDbConsistency,
         dynamoDbStorageGb: node.data.dynamoDbStorageGb,
+        s3StorageClass: node.data.s3StorageClass,
+        s3PutRatioPercent: node.data.s3PutRatioPercent,
+        s3StorageGb: node.data.s3StorageGb,
+        sqsQueueType: node.data.sqsQueueType,
+        sqsRequestsPerMessage: node.data.sqsRequestsPerMessage,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -338,6 +363,11 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.dynamoDbWriteRatioPercent != null ? { dynamoDbWriteRatioPercent: node.data.dynamoDbWriteRatioPercent } : {}),
       ...(node.data.dynamoDbConsistency ? { dynamoDbConsistency: node.data.dynamoDbConsistency } : {}),
       ...(node.data.dynamoDbStorageGb != null ? { dynamoDbStorageGb: node.data.dynamoDbStorageGb } : {}),
+      ...(node.data.s3StorageClass ? { s3StorageClass: node.data.s3StorageClass } : {}),
+      ...(node.data.s3PutRatioPercent != null ? { s3PutRatioPercent: node.data.s3PutRatioPercent } : {}),
+      ...(node.data.s3StorageGb != null ? { s3StorageGb: node.data.s3StorageGb } : {}),
+      ...(node.data.sqsQueueType ? { sqsQueueType: node.data.sqsQueueType } : {}),
+      ...(node.data.sqsRequestsPerMessage != null ? { sqsRequestsPerMessage: node.data.sqsRequestsPerMessage } : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({

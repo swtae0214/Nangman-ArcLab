@@ -127,6 +127,11 @@ export interface ArchitectureCanvasHandle {
       dynamoDbWriteRatioPercent?: number;
       dynamoDbConsistency?: "EVENTUAL" | "STRONG";
       dynamoDbStorageGb?: number;
+      s3StorageClass?: "STANDARD" | "STANDARD_IA" | "GLACIER";
+      s3PutRatioPercent?: number;
+      s3StorageGb?: number;
+      sqsQueueType?: "STANDARD" | "FIFO";
+      sqsRequestsPerMessage?: number;
     },
   ) => void;
   /** F4: 프리셋 선택 가능 타입의 인스턴스 수를 우측 패널(용량 섹션)에서 바로 고칠 수 있게 해주는 통로. */
@@ -835,6 +840,19 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
             dynamoDbWriteRatioPercent: node.data.dynamoDbWriteRatioPercent,
             dynamoDbConsistency: node.data.dynamoDbConsistency,
             dynamoDbStorageGb: node.data.dynamoDbStorageGb,
+          }
+        : {}),
+      ...(node.type === "S3"
+        ? {
+            s3StorageClass: node.data.s3StorageClass,
+            s3PutRatioPercent: node.data.s3PutRatioPercent,
+            s3StorageGb: node.data.s3StorageGb,
+          }
+        : {}),
+      ...(node.type === "SQS"
+        ? {
+            sqsQueueType: node.data.sqsQueueType,
+            sqsRequestsPerMessage: node.data.sqsRequestsPerMessage,
           }
         : {}),
       // 15단계: 컴퓨트 노드 전용 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로 호출하는

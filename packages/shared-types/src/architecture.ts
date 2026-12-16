@@ -279,6 +279,32 @@ export interface GraphNode {
      * (하한값 원칙 — AWS 기본값이 아니라 "입력 안 함" 취급).
      */
     dynamoDbStorageGb?: number;
+    /**
+     * 10단계: S3 전용 — 스토리지 클래스(Standard/Standard-IA/Glacier). 비워두면 기본값(STANDARD)으로
+     * 계산한다(usage-based-cost.ts의 DEFAULT_S3_STORAGE_CLASS 참고).
+     */
+    s3StorageClass?: 'STANDARD' | 'STANDARD_IA' | 'GLACIER';
+    /**
+     * 10단계: S3 전용 — 전체 요청 중 PUT/COPY/POST/LIST 비율(%). 비워두면 기본값(10%, 가정)으로
+     * 계산한다(usage-based-cost.ts의 DEFAULT_S3_PUT_RATIO_PERCENT 참고).
+     */
+    s3PutRatioPercent?: number;
+    /**
+     * 10단계: S3 전용 — 버킷에 저장된 데이터량(GB). 비워두면 스토리지 요금은 0으로 본다(하한값
+     * 원칙 — DynamoDB의 dynamoDbStorageGb와 같은 처리).
+     */
+    s3StorageGb?: number;
+    /**
+     * 10단계: SQS 전용 — 표준 큐(STANDARD)와 FIFO 큐 중 어느 걸 쓰는지. 가격이 달라서 사용자가
+     * 직접 고른다. 비워두면 AWS가 새 큐에 권장하는 기본값(STANDARD)으로 계산한다
+     * (usage-based-cost.ts의 DEFAULT_SQS_QUEUE_TYPE 참고).
+     */
+    sqsQueueType?: 'STANDARD' | 'FIFO';
+    /**
+     * 10단계: SQS 전용 — 메시지 1건당 발생하는 API 요청 수(Send+Receive+Delete 기준 기본값 3).
+     * 비워두면 기본값으로 계산한다(usage-based-cost.ts의 DEFAULT_SQS_REQUESTS_PER_MESSAGE 참고).
+     */
+    sqsRequestsPerMessage?: number;
   };
 }
 
