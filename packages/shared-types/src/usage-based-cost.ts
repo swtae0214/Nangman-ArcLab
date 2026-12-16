@@ -1129,3 +1129,70 @@ export function computeGlobalAcceleratorCost(): GlobalAcceleratorCostResult {
   const monthlyCostUsd = GLOBAL_ACCELERATOR_HOURLY_USD * GLOBAL_ACCELERATOR_HOURS_PER_MONTH;
   return { monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100 };
 }
+
+// ── Kinesis Data Streams (On-Demand) ────────────────────────────────────
+
+/**
+ * 12단계: Kinesis Data Streams는 Provisioned(샤드 수 직접 관리)와 On-Demand(종량제, 샤드 개념
+ * 없음) 두 요금 방식이 있는데, 성우 결정(2026-12-16)으로 On-Demand만 구현한다 — API
+ * Gateway/DynamoDB On-Demand와 같은 패턴으로, 샤드 개수 입력 없이 RPS만으로 계산한다.
+ * 비용은 "스트림-시간 고정 요금" + "수신(Incoming) GB당 요금" + "조회(Outgoing) GB당 요금" 세 축.
+ * 평균 레코드 크기(KB)는 NAT Gateway의 호출당 평균 바이트와 같은 패턴 — 기본값을 제공하되 직접
+ * 바꿀 수 있다. 조회(Outgoing) 트래픽은 이 스트림에서 나가는 선(컨슈머)의 개수를 SNS의
+ * countSnsHttpSubscribers와 같은 방식으로 세어, 각 컨슈머가 전체 데이터를 한 번씩 읽는다고
+ * 가정한다(새 필드 없이 엣지 구조로 자동 판단, 성우와 합의한 설계 원칙 재사용).
+ *
+ * 가격은 AWS Price List Bulk API에서 직접 확인(2026-12-16, us-east-1, servicecode
+ * "AmazonKinesis"): 스트림-시간(SKU "S69RFKAH58MYJ6TF", usagetype "OnDemand-StreamHour")
+ * 시간당 $0.04. 수신(SKU "826E7FJQWVKN3CBH", usagetype "OnDemand-BilledIncomingBytes") GB당
+ * $0.08. 조회(SKU "PNHYMNK9TM59MTU8", usagetype "OnDemand-BilledOutgoingBytes", GetRecords
+ * 컨슈머 기준) GB당 $0.04. 무료 제공량 없음.
+ * 확장 보관(1~7일, GB-월당 $0.10)·장기 보관(7일 초과, GB-월당 $0.023)·Enhanced Fan-Out 전용
+ * 처리량·Kinesis Data Streams Advantage/신규 Channel(S3/S3 Tables 목적지) 요금은 범위 밖 —
+ * 기본 24시간 보관은 무료라 반영할 요금 자체가 없고, 나머지는 선택적 고급 기능이다.
+ * 출처: https://aws.amazon.com/kinesis/data-streams/pricing/
+ */
+export const DEFAULT_KINESIS_AVG_RECORD_SIZE_KB = 5;
+
+const KINESIS_STREAM_HOUR_USD = 0.04;
+const KINESIS_HOURS_PER_MONTH = 730;
+const KINESIS_INCOMING_PER_GB_USD = 0.08;
+const KINESIS_OUTGOING_PER_GB_USD = 0.04;
+
+export interface KinesisDataStreamsCostInput {
+  /** 이 스트림으로 들어오는 레코드 RPS. */
+  rps: number;
+  avgRecordSizeKb: number;
+  /** 이 스트림에서 나가는 선(컨슈머) 수 — 각각 전체 데이터를 한 번씩 읽는다고 가정. */
+  consumerCount: number;
+}
+
+export interface KinesisDataStreamsCostResult {
+  streamHourMonthlyCostUsd: number;
+  monthlyIncomingGb: number;
+  incomingMonthlyCostUsd: number;
+  monthlyOutgoingGb: number;
+  outgoingMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeKinesisDataStreamsCost(input: KinesisDataStreamsCostInput): KinesisDataStreamsCostResult {
+  const streamHourMonthlyCostUsd = KINESIS_STREAM_HOUR_USD * KINESIS_HOURS_PER_MONTH;
+
+  const monthlyIncomingGb = (input.rps * input.avgRecordSizeKb * SECONDS_PER_MONTH) / KB_PER_GB;
+  const incomingMonthlyCostUsd = monthlyIncomingGb * KINESIS_INCOMING_PER_GB_USD;
+
+  const monthlyOutgoingGb = monthlyIncomingGb * Math.max(0, input.consumerCount);
+  const outgoingMonthlyCostUsd = monthlyOutgoingGb * KINESIS_OUTGOING_PER_GB_USD;
+
+  const monthlyCostUsd = streamHourMonthlyCostUsd + incomingMonthlyCostUsd + outgoingMonthlyCostUsd;
+
+  return {
+    streamHourMonthlyCostUsd: Math.round(streamHourMonthlyCostUsd * 100) / 100,
+    monthlyIncomingGb: Math.round(monthlyIncomingGb * 100) / 100,
+    incomingMonthlyCostUsd: Math.round(incomingMonthlyCostUsd * 100) / 100,
+    monthlyOutgoingGb: Math.round(monthlyOutgoingGb * 100) / 100,
+    outgoingMonthlyCostUsd: Math.round(outgoingMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}

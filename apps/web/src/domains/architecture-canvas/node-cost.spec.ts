@@ -701,6 +701,36 @@ describe("summarizeArchitectureCost — 11단계: Global Accelerator", () => {
   });
 });
 
+describe("summarizeArchitectureCost — 12단계: Kinesis Data Streams(On-Demand)", () => {
+  it("레코드 트래픽이 없어도 스트림-시간 고정 요금($29.2)은 반영되고 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("kds-1", "KINESIS_DATA_STREAMS")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBeCloseTo(29.2, 2);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("레코드 트래픽이 있으면 수신(Incoming) 요금이 고정 요금 위에 추가된다", () => {
+    const summary = summarizeArchitectureCost([node("kds-1", "KINESIS_DATA_STREAMS")], PRESETS, new Map([["kds-1", 100]]));
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd!).toBeGreaterThan(29.2);
+    expect(line.isPartial).toBeFalsy();
+  });
+
+  it("나가는 선(컨슈머)이 있으면 조회(Outgoing) 요금 구성요소가 추가된다", () => {
+    const nodes = [node("kds-1", "KINESIS_DATA_STREAMS", { label: "Stream" }), node("lambda-1", "LAMBDA", { label: "Consumer" })];
+    const edges = [{ id: "e1", source: "kds-1", target: "lambda-1" }];
+    const summary = summarizeArchitectureCost(nodes, PRESETS, new Map([["kds-1", 100]]), edges);
+    const line = summary.lines.find((l) => l.nodeId === "kds-1")!;
+    expect(line.components?.some((c) => c.label === "조회(Outgoing)")).toBe(true);
+  });
+
+  it("컨슈머가 없으면 조회(Outgoing) 요금 구성요소가 안 생긴다", () => {
+    const summary = summarizeArchitectureCost([node("kds-1", "KINESIS_DATA_STREAMS")], PRESETS, new Map([["kds-1", 100]]));
+    const line = summary.lines[0]!;
+    expect(line.components?.some((c) => c.label === "조회(Outgoing)")).toBe(false);
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(EVENTBRIDGE)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "EVENTBRIDGE")], PRESETS);

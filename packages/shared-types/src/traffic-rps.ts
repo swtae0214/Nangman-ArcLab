@@ -83,6 +83,15 @@ export function countSnsHttpSubscribers(
   return httpSubscriberCount;
 }
 
+/**
+ * 12단계: Kinesis Data Streams의 조회(Outgoing) 트래픽 — 이 스트림에서 나가는 선(컨슈머)의 개수를
+ * 센다. countSnsHttpSubscribers와 같은 패턴(엣지 구조만 보고 판단, 새 필드 없음)이지만 타입 필터가
+ * 없다 — Kinesis는 어떤 타입으로 나가든 전부 "컨슈머가 전체 데이터를 한 번씩 읽는다"고 본다.
+ */
+export function countOutgoingEdges(nodeId: string, edges: readonly { source: string }[]): number {
+  return edges.filter((edge) => edge.source === nodeId).length;
+}
+
 export interface NodeRpsOverrideMismatch {
   nodeId: string;
   /** 윗단에서 흘러온 값을 그대로 더했다면 나왔을 값. */

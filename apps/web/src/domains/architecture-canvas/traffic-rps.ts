@@ -6,6 +6,7 @@
 export {
   computeDirectToUserNodeIds,
   computeNodeRps,
+  countOutgoingEdges,
   countSnsHttpSubscribers,
   detectTrafficCycles,
   DEFAULT_CDN_CACHE_HIT_RATIO_PERCENT,

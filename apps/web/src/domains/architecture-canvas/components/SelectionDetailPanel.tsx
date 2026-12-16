@@ -15,6 +15,7 @@ import { DynamoDbInspectorSection } from "./DynamoDbInspectorSection";
 import { FargateInspectorSection } from "./FargateInspectorSection";
 import { IamInspectorSection } from "./IamInspectorSection";
 import { computeGlobalMonthlyFigures, GlobalTrafficSummarySection } from "./GlobalTrafficSummarySection";
+import { KinesisInspectorSection } from "./KinesisInspectorSection";
 import { LambdaInspectorSection } from "./LambdaInspectorSection";
 import { LoadBalancerInspectorSection } from "./LoadBalancerInspectorSection";
 import { NatGatewayInspectorSection } from "./NatGatewayInspectorSection";
@@ -67,6 +68,7 @@ interface SelectionDetailPanelProps {
       sqsQueueType?: "STANDARD" | "FIFO";
       sqsRequestsPerMessage?: number;
       wafRuleCount?: number;
+      kinesisAvgRecordSizeKb?: number;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -504,6 +506,14 @@ export function SelectionDetailPanel({
 
       {elementInfo.type === "WAF" && (
         <WafInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
+      )}
+
+      {elementInfo.type === "KINESIS_DATA_STREAMS" && (
+        <KinesisInspectorSection
+          elementInfo={elementInfo}
+          consumerCount={graph.edges.filter((edge) => edge.source === elementInfo.id).length}
+          onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings}
+        />
       )}
 
       <IamInspectorSection elementInfo={elementInfo} onUpdateIamBlockedTargets={onUpdateIamBlockedTargets} onFocusNodes={onFocusNodes} />

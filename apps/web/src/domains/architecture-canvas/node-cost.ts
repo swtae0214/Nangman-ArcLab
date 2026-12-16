@@ -1,7 +1,7 @@
 import { COST_RELEVANT_TYPES, normalizeInstanceCount, PRESET_SELECTABLE_TYPES } from "@nangman/shared-types";
 import type { ComponentPresetCatalogItem, ComponentType } from "@nangman/shared-types";
 import type { FlowEdge, FlowNode } from "./types";
-import { computeDirectToUserNodeIds, countSnsHttpSubscribers } from "./traffic-rps";
+import { computeDirectToUserNodeIds, countOutgoingEdges, countSnsHttpSubscribers } from "./traffic-rps";
 import {
   computeAlbCost,
   computeApiGatewayCost,
@@ -11,6 +11,7 @@ import {
   computeFargateCost,
   computeGlobalAcceleratorCost,
   computeInternetEgressCost,
+  computeKinesisDataStreamsCost,
   computeLambdaCost,
   computeNatGatewayCost,
   computeRoute53Cost,
@@ -26,6 +27,7 @@ import {
   DEFAULT_DYNAMODB_ITEM_SIZE_KB,
   DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_KINESIS_AVG_RECORD_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
   DEFAULT_LAMBDA_MEMORY_MB,
@@ -722,6 +724,49 @@ function computeGlobalAcceleratorOutcome(): CostOutcome {
   };
 }
 
+const KINESIS_EXCLUDED_ITEMS_NOTE =
+  "확장 보관(1~7일)·장기 보관(7일 초과) 요금 미반영(기본 24시간 보관은 무료) · Enhanced Fan-Out 전용 처리량·Advantage/신규 Channel(S3·S3 Tables 목적지) 요금 미반영";
+
+/**
+ * 12단계: Kinesis Data Streams(On-Demand)는 NAT Gateway와 같은 이유로 스트림-시간 월 고정 요금이
+ * 항상 붙기 때문에, 들어오는 레코드 RPS가 없어도(rps 0) "needs-input"으로 막지 않고 0으로 보고
+ * 계속 계산한다. 조회(Outgoing) 트래픽은 이 스트림에서 나가는 선(컨슈머) 개수를 세어 자동 반영한다
+ * (SNS의 HTTP 구독자 자동 판단과 같은 설계).
+ */
+function computeKinesisDataStreamsOutcome(node: FlowNode, edges: FlowEdge[], rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const avgRecordSizeKb = node.data.kinesisAvgRecordSizeKb ?? DEFAULT_KINESIS_AVG_RECORD_SIZE_KB;
+  const consumerCount = countOutgoingEdges(node.id, edges);
+  const result = computeKinesisDataStreamsCost({ rps, avgRecordSizeKb, consumerCount });
+
+  const components: CostComponent[] = [
+    { label: "스트림-시간", quantity: 1, unitCostUsd: result.streamHourMonthlyCostUsd, subtotalUsd: result.streamHourMonthlyCostUsd },
+    {
+      label: "수신(Incoming)",
+      quantity: result.monthlyIncomingGb,
+      unitCostUsd: result.monthlyIncomingGb > 0 ? result.incomingMonthlyCostUsd / result.monthlyIncomingGb : 0,
+      subtotalUsd: result.incomingMonthlyCostUsd,
+    },
+  ];
+  if (result.outgoingMonthlyCostUsd > 0) {
+    components.push({
+      label: "조회(Outgoing)",
+      quantity: result.monthlyOutgoingGb,
+      unitCostUsd: result.monthlyOutgoingGb > 0 ? result.outgoingMonthlyCostUsd / result.monthlyOutgoingGb : 0,
+      subtotalUsd: result.outgoingMonthlyCostUsd,
+    });
+  }
+
+  const excludedItemsNote = `레코드 평균 크기 ${avgRecordSizeKb}KB(가정)·컨슈머 ${consumerCount}개(연결된 선 기준 자동 판단) · ${KINESIS_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(rps === 0 ? { isPartial: true, partialNote: "트래픽 연결 없음: 수신 0건, 스트림-시간 요금만 반영" } : {}),
+  };
+}
+
 /**
  * 0단계: costFree 라인에 붙일 안내 문구. 6단계: ECS는 이제 WEB_SERVER와 같은 프리셋 기반 비용이
  * 계산돼서(PRESET_SELECTABLE_TYPES 참고) 더 이상 이 함수를 타지 않는다 — Fargate launch type은
@@ -797,6 +842,7 @@ export function summarizeArchitectureCost(
   let hasResolvedS3WithDefaults = false;
   let hasResolvedSqsWithDefaults = false;
   let hasResolvedWafWithDefaults = false;
+  let hasResolvedKinesisWithDefaults = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -874,6 +920,8 @@ export function summarizeArchitectureCost(
       outcome = computeWafOutcome(node, rpsByNodeId);
     } else if (node.type === "GLOBAL_ACCELERATOR") {
       outcome = computeGlobalAcceleratorOutcome();
+    } else if (node.type === "KINESIS_DATA_STREAMS") {
+      outcome = computeKinesisDataStreamsOutcome(node, edges ?? [], rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -932,6 +980,9 @@ export function summarizeArchitectureCost(
       }
       if (node.type === "WAF" && node.data.wafRuleCount === undefined) {
         hasResolvedWafWithDefaults = true;
+      }
+      if (node.type === "KINESIS_DATA_STREAMS" && node.data.kinesisAvgRecordSizeKb === undefined) {
+        hasResolvedKinesisWithDefaults = true;
       }
     } else {
       isLowerBound = true;
@@ -1006,6 +1057,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "WAF",
       note: `규칙 수 ${DEFAULT_WAF_RULE_COUNT}개는 기본값(직접 지정 안 함)`,
+    });
+  }
+  if (hasResolvedKinesisWithDefaults) {
+    costAssumptions.push({
+      label: "Kinesis Data Streams",
+      note: `레코드 평균 크기 ${DEFAULT_KINESIS_AVG_RECORD_SIZE_KB}KB는 기본값(직접 지정 안 함, 가정값)`,
     });
   }
 

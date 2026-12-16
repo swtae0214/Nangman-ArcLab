@@ -491,6 +491,30 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('12단계: Kinesis Data Streams(On-Demand)', () => {
+    it('레코드 트래픽이 없어도 스트림-시간 고정 요금($29.2)은 반영된다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('stream', 'KINESIS_DATA_STREAMS')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(29.2, 2);
+    });
+
+    it('레코드 트래픽이 있으면 수신(Incoming) 요금이 고정 요금 위에 추가된다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('stream', 'KINESIS_DATA_STREAMS', { trafficOverrideRps: 100 })], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBeGreaterThan(29.2);
+    });
+
+    it('나가는 선(컨슈머)이 있으면 조회(Outgoing) 요금까지 더해져서 컨슈머 없을 때보다 커진다', () => {
+      const withoutConsumer: ArchitectureGraph = {
+        nodes: [node('stream', 'KINESIS_DATA_STREAMS', { trafficOverrideRps: 100 })],
+        edges: [],
+      };
+      const withConsumer: ArchitectureGraph = {
+        nodes: [node('stream', 'KINESIS_DATA_STREAMS', { trafficOverrideRps: 100 }), node('fn', 'LAMBDA')],
+        edges: [{ id: 'e1', source: 'stream', target: 'fn' }],
+      };
+      expect(estimateMonthlyCostUsd(withConsumer, [])).toBeGreaterThan(estimateMonthlyCostUsd(withoutConsumer, []));
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.

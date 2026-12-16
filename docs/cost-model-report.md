@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand)·S3·SQS·SNS·Route 53·WAF·Global Accelerator 비용 계산 구현 반영)
+작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand)·S3·SQS·SNS·Route 53·WAF·Global Accelerator·Kinesis Data Streams(On-Demand) 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -217,6 +217,19 @@ HTTP/HTTPS 전달 비용 = max(0, 월 발행 건수 × HTTP 구독자 수 − 10
 - 트래픽(RPS)과 완전히 무관하다 — 연결이 없어도, 있어도 항상 같은 금액이다.
 - 가격은 **aws-other 리전**(전역 상품) 기준, 2026-12-16 AWS Price List Bulk API(`AWSGlobalAccelerator` 서비스, SKU `CCPK7CE8AERPKWBM`) 시간당 $0.025. 데이터 전송 프리미엄은 리전 쌍마다 수십~수백 개의 별도 SKU(예: `NA-EU-OUT-Bytes-Internet`)로 나뉘어 있어 이번 범위에서 제외했다.
 
+### 2.17 Kinesis Data Streams — On-Demand 모드만, 사용량 기반(12단계, 가장 최근 추가)
+```
+월 수신(Incoming) GB = RPS × 레코드 평균 크기(KB) × 730시간 × 3600 ÷ 1,000,000
+월 조회(Outgoing) GB = 월 수신 GB × 컨슈머 수
+월 비용 = 스트림-시간 고정 요금($0.04×730=$29.2) + 월 수신 GB × $0.08 + 월 조회 GB × $0.04
+```
+- **Provisioned 모드(샤드 수 직접 관리)는 범위 밖, On-Demand만 구현**(성우 결정, 2026-12-16) — API Gateway/DynamoDB On-Demand와 같은 패턴으로 샤드 개념 없이 RPS만으로 계산한다.
+- 레코드 평균 크기(KB)는 NAT Gateway의 호출당 평균 바이트와 같은 패턴 — 기본값 5KB(가정)를 제공하되 직접 바꿀 수 있다.
+- **컨슈머 수(조회 트래픽)는 사용자가 직접 입력하지 않고, 이 스트림에서 나가는 선(엣지)의 개수를 세어 자동 판단한다**(SNS의 `countSnsHttpSubscribers`와 같은 패턴, 새 필드 없음) — 각 컨슈머가 전체 데이터를 한 번씩 읽는다고 가정한다. `traffic-rps.ts`의 `countOutgoingEdges`로 구현했다(타입 필터 없이 나가는 선 전부를 센다는 점만 SNS와 다르다).
+- 기본 보관 기간(24시간)은 무료라 요금 자체가 없다. **확장 보관(1~7일, GB-월당 $0.10)·장기 보관(7일 초과, GB-월당 $0.023)·Enhanced Fan-Out 전용 처리량·Advantage/신규 Channel(S3·S3 Tables 목적지) 요금은 범위 밖**(성우 결정, 2026-12-16) — 선택적 고급 기능이라 우선순위에서 제외했다.
+- 트래픽이 없어도(레코드 RPS 0) 스트림-시간 고정 요금은 계속 붙으므로, NAT Gateway와 같은 방식으로 0으로 보고 계속 계산하며 isPartial로 표시한다.
+- 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonKinesis` 서비스): 스트림-시간(SKU `S69RFKAH58MYJ6TF`) 시간당 $0.04. 수신(SKU `826E7FJQWVKN3CBH`) GB당 $0.08. 조회(SKU `PNHYMNK9TM59MTU8`, GetRecords 컨슈머 기준) GB당 $0.04. 무료 제공량 없음.
+
 ---
 
 ## 3. 계산에 아예 들어가지 않는 것 (3가지 성격이 다름)
@@ -224,7 +237,7 @@ HTTP/HTTPS 전달 비용 = max(0, 월 발행 건수 × HTTP 구독자 수 − 10
 | 성격 | 예시 | 처리 방식 |
 |---|---|---|
 | **AWS가 이 타입 자체에 요금을 안 매김** (`costFree`) | USER, VPC, Subnet, IAM, TEXT_BOX, Auto Scaling Group 등 | 비용 탭 "계산 대상" 분모에서 제외(합계·분모 모두 안 건드림) |
-| **지원 목록에 아직 없는 타입** (`not-supported`) | EventBridge, Kinesis Data Streams 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절, S3/SQS/SNS는 2.11~2.13절, Route 53/WAF/Global Accelerator는 2.14~2.16절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
+| **지원 목록에 아직 없는 타입** (`not-supported`) | EventBridge, Kinesis Data Firehose 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절, S3/SQS/SNS는 2.11~2.13절, Route 53/WAF/Global Accelerator는 2.14~2.16절, Kinesis Data Streams는 2.17절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
 | **지원은 하지만 입력이 부족해서 못 구함** (`needs-preset`/`needs-input`) | 프리셋 안 고름, Fargate vCPU 안 고름, ALB 연결당 요청수 없음 | 하한값 처리, 이유별 안내 문구 |
 
 ---
@@ -279,3 +292,4 @@ DynamoDB 인스펙터로 아이템 크기 등을 바꿔 저장하려 하니 "저
 7. ~~DynamoDB의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.10절 참고, On-Demand 모드만). **DynamoDB Provisioned 모드**(WCU/RCU 예약 + 오토스케일링)는 이 캔버스에 없는 새로운 입력 개념(용량 예약치, 오토스케일링 목표)이 필요해서 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(아이템 크기·읽기쓰기비율 가정)은 나중에 Provisioned을 추가할 때도 재사용 가능하다.
 8. ~~S3/SQS/SNS의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.11~2.13절 참고). **S3 Glacier의 검색(Retrieval) 요금과 조기 삭제 수수료**는 Expedited/Standard/Bulk 속도별 복잡도 때문에 범위 밖으로 남겼다(성우 결정, 2026-12-16) — 저장료+요청료만 우선 반영. **SNS의 이메일/SMS/모바일 푸시 구독 요금**도 이 캔버스에 해당 컴포넌트 타입이 없어서 범위 밖(SQS/Lambda 구독만 자동으로 무료 판정, 그 외는 전부 HTTP/HTTPS 유료로 간주).
 9. ~~Route 53/WAF/Global Accelerator의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.14~2.16절 참고). **Route 53 호스팅 영역 개수 직접 입력 필드**는 TODO로 남겼다(성우 결정, 2026-12-16) — 지금은 노드 1개 = 영역 1개로 고정, 나중에 여러 도메인을 한 그림에 그리는 수요가 생기면 추가. **Route 53 라우팅 정책(지연 시간 기반/지리적/가중치) 선택 필드**도 TODO로 남겼다(같은 날 결정) — 지금은 표준 쿼리 단가만 반영. **Global Accelerator의 리전 쌍별 데이터 전송 프리미엄**은 이 프로젝트의 "단일 리전" 단순화 전제와 맞지 않아 범위 밖으로 남겼다(성우 결정, 2026-12-16) — 고정 시간당 요금만 반영.
+10. ~~Kinesis Data Streams의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.17절 참고, On-Demand 모드만). **Kinesis Data Streams Provisioned 모드**(샤드 수 직접 관리 + 샤드-시간/PUT 페이로드 단위 요금)는 DynamoDB Provisioned와 같은 이유(이 캔버스에 없는 새로운 입력 개념인 "샤드 수"가 필요)로 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(레코드 크기 가정, 컨슈머 수 자동 판단)은 나중에 Provisioned을 추가할 때도 재사용 가능하다. **확장/장기 보관 요금과 Enhanced Fan-Out**도 같은 날 범위 밖으로 남겼다.

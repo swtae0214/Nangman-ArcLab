@@ -11,6 +11,7 @@ import {
   computeInternetEgressCost,
   computeLambdaCost,
   computeGlobalAcceleratorCost,
+  computeKinesisDataStreamsCost,
   computeNatGatewayCost,
   computeNodeRps,
   computeRoute53Cost,
@@ -18,6 +19,7 @@ import {
   computeSnsCost,
   computeSqsCost,
   computeWafCost,
+  countOutgoingEdges,
   countSnsHttpSubscribers,
   DEFAULT_ALB_REQUESTS_PER_CONNECTION,
   DEFAULT_API_GATEWAY_TYPE,
@@ -27,6 +29,7 @@ import {
   DEFAULT_DYNAMODB_ITEM_SIZE_KB,
   DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_KINESIS_AVG_RECORD_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
   DEFAULT_LAMBDA_MEMORY_MB,
@@ -226,6 +229,16 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
     // 프리미엄은 범위 밖).
     if (node.type === 'GLOBAL_ACCELERATOR') {
       total += computeGlobalAcceleratorCost().monthlyCostUsd;
+      continue;
+    }
+
+    // 12단계: Kinesis Data Streams(On-Demand)도 스트림-시간 월 고정 요금이 있어서 레코드 RPS가
+    // 없어도 0으로 보고 계속 계산한다.
+    if (node.type === 'KINESIS_DATA_STREAMS') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      const avgRecordSizeKb = node.data.kinesisAvgRecordSizeKb ?? DEFAULT_KINESIS_AVG_RECORD_SIZE_KB;
+      const consumerCount = countOutgoingEdges(node.id, graph.edges);
+      total += computeKinesisDataStreamsCost({ rps, avgRecordSizeKb, consumerCount }).monthlyCostUsd;
       continue;
     }
 

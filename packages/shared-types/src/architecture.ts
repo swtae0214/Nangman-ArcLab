@@ -311,6 +311,11 @@ export interface GraphNode {
      * DEFAULT_WAF_RULE_COUNT 참고).
      */
     wafRuleCount?: number;
+    /**
+     * 12단계: Kinesis Data Streams 전용 — 레코드 1건의 평균 크기(KB). 비워두면 기본값(5KB,
+     * 가정)으로 계산한다(usage-based-cost.ts의 DEFAULT_KINESIS_AVG_RECORD_SIZE_KB 참고).
+     */
+    kinesisAvgRecordSizeKb?: number;
   };
 }
 

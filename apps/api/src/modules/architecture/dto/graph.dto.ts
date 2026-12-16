@@ -217,6 +217,12 @@ export class NodeDataDto {
   @IsNumber()
   @Min(0)
   wafRuleCount?: number;
+
+  // 12단계: Kinesis Data Streams 전용 — 레코드 1건의 평균 크기(KB).
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  kinesisAvgRecordSizeKb?: number;
 }
 
 export class GraphNodeDto {

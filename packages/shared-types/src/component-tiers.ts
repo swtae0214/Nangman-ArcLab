@@ -84,6 +84,8 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
  * 추가했다. 11단계: Route 53(usage-based: 호스팅 영역 1개 고정 + 표준 쿼리 요금만, 라우팅 정책별
  * 쿼리 요금 차이는 범위 밖), WAF(usage-based: Web ACL 고정 요금 + 규칙 수 직접 입력 + 요청 처리
  * 요금), Global Accelerator(고정 시간당 요금만 — 리전 쌍별 데이터 전송 프리미엄은 범위 밖)를 추가했다.
+ * 12단계: Kinesis Data Streams(usage-based, On-Demand 모드만 — 스트림-시간 고정 요금 + 수신/조회
+ * GB당 요금, Provisioned 모드·확장 보관·Enhanced Fan-Out은 범위 밖)를 추가했다.
  */
 export const COST_RELEVANT_TYPES: ComponentType[] = [
   ...PRESET_SELECTABLE_TYPES,
@@ -101,6 +103,7 @@ export const COST_RELEVANT_TYPES: ComponentType[] = [
   "ROUTE53",
   "WAF",
   "GLOBAL_ACCELERATOR",
+  "KINESIS_DATA_STREAMS",
 ];
 
 /**
