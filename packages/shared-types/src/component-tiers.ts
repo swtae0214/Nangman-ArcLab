@@ -86,6 +86,9 @@ export const PRESET_SELECTABLE_TYPES: ComponentType[] = [
  * 요금), Global Accelerator(고정 시간당 요금만 — 리전 쌍별 데이터 전송 프리미엄은 범위 밖)를 추가했다.
  * 12단계: Kinesis Data Streams(usage-based, On-Demand 모드만 — 스트림-시간 고정 요금 + 수신/조회
  * GB당 요금, Provisioned 모드·확장 보관·Enhanced Fan-Out은 범위 밖)를 추가했다.
+ * 13단계: Kinesis Data Firehose(usage-based, 소스가 Direct PUT이든 Kinesis Data Streams든 같은
+ * 티어 요금 — 수신 GB당 3단 티어 요금 + 포맷 변환(선택) + 동적 파티셔닝(선택, GB당 처리 요금·S3
+ * 객체 수 요금·JQ 파서 요금 3항목 합산)을 추가했다.
  */
 export const COST_RELEVANT_TYPES: ComponentType[] = [
   ...PRESET_SELECTABLE_TYPES,
@@ -104,6 +107,7 @@ export const COST_RELEVANT_TYPES: ComponentType[] = [
   "WAF",
   "GLOBAL_ACCELERATOR",
   "KINESIS_DATA_STREAMS",
+  "KINESIS_DATA_FIREHOSE",
 ];
 
 /**

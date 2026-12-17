@@ -731,6 +731,61 @@ describe("summarizeArchitectureCost — 12단계: Kinesis Data Streams(On-Demand
   });
 });
 
+describe("summarizeArchitectureCost — 13단계: Kinesis Data Firehose", () => {
+  it("수집 트래픽이 없으면 요금이 0원이고 isPartial이 켜진다", () => {
+    const summary = summarizeArchitectureCost([node("fh-1", "KINESIS_DATA_FIREHOSE")], PRESETS);
+    const line = summary.lines[0]!;
+    expect(line.monthlyCostUsd).toBe(0);
+    expect(line.isPartial).toBe(true);
+  });
+
+  it("레코드 트래픽이 있으면 5KB 티어 요금(1단, $0.029/GB)으로 수집 요금이 계산된다", () => {
+    const summary = summarizeArchitectureCost([node("fh-1", "KINESIS_DATA_FIREHOSE")], PRESETS, new Map([["fh-1", 100]]));
+    const line = summary.lines[0]!;
+    // 100rps * 5KB * 730시간 / 1,000,000 = 1314GB → 1314 * 0.029 = $38.106
+    expect(line.monthlyCostUsd).toBeCloseTo(38.11, 1);
+    expect(line.isPartial).toBeFalsy();
+  });
+
+  it("포맷 변환을 켜면 포맷 변환 요금 구성요소가 추가된다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fh-1", "KINESIS_DATA_FIREHOSE", { label: "Firehose", firehoseFormatConversionEnabled: true })],
+      PRESETS,
+      new Map([["fh-1", 100]]),
+    );
+    const line = summary.lines[0]!;
+    expect(line.components?.some((c) => c.label === "포맷 변환")).toBe(true);
+  });
+
+  it("동적 파티셔닝을 켜면 처리/S3 객체 요금 구성요소가 추가되고, 꺼져 있으면 JQ 파서 요금은 없다", () => {
+    const summary = summarizeArchitectureCost(
+      [node("fh-1", "KINESIS_DATA_FIREHOSE", { label: "Firehose", firehoseDynamicPartitioningEnabled: true })],
+      PRESETS,
+      new Map([["fh-1", 100]]),
+    );
+    const line = summary.lines[0]!;
+    expect(line.components?.some((c) => c.label === "동적 파티셔닝(처리)")).toBe(true);
+    expect(line.components?.some((c) => c.label.startsWith("동적 파티셔닝(S3 객체"))).toBe(true);
+    expect(line.components?.some((c) => c.label === "JQ 파서")).toBe(false);
+  });
+
+  it("동적 파티셔닝 + JQ 파서를 모두 켜면 JQ 파서 요금 구성요소도 추가된다", () => {
+    const summary = summarizeArchitectureCost(
+      [
+        node("fh-1", "KINESIS_DATA_FIREHOSE", {
+          label: "Firehose",
+          firehoseDynamicPartitioningEnabled: true,
+          firehoseJqParserEnabled: true,
+        }),
+      ],
+      PRESETS,
+      new Map([["fh-1", 100]]),
+    );
+    const line = summary.lines[0]!;
+    expect(line.components?.some((c) => c.label === "JQ 파서")).toBe(true);
+  });
+});
+
 describe("summarizeArchitectureCost — 0단계: 미지원 타입", () => {
   it("COST_RELEVANT_TYPES에 없는 타입(EVENTBRIDGE)은 조용히 빠지지 않고 not-supported로 표시되며 하한값이 켜진다", () => {
     const summary = summarizeArchitectureCost([node("fn1", "EVENTBRIDGE")], PRESETS);

@@ -316,6 +316,30 @@ export interface GraphNode {
      * 가정)으로 계산한다(usage-based-cost.ts의 DEFAULT_KINESIS_AVG_RECORD_SIZE_KB 참고).
      */
     kinesisAvgRecordSizeKb?: number;
+    /**
+     * 13단계: Kinesis Data Firehose 전용 — 레코드 1건의 평균 크기(KB). 비워두면 기본값(5KB,
+     * 가정)으로 계산한다(usage-based-cost.ts의 DEFAULT_FIREHOSE_AVG_RECORD_SIZE_KB 참고).
+     */
+    firehoseAvgRecordSizeKb?: number;
+    /** 13단계: Kinesis Data Firehose 전용 — 포맷 변환(JSON→Parquet/ORC) 사용 여부. 기본 꺼짐. */
+    firehoseFormatConversionEnabled?: boolean;
+    /** 13단계: Kinesis Data Firehose 전용 — 동적 파티셔닝 사용 여부. 기본 꺼짐. */
+    firehoseDynamicPartitioningEnabled?: boolean;
+    /**
+     * 13단계: Kinesis Data Firehose 전용, firehoseDynamicPartitioningEnabled일 때만 의미 있음 —
+     * 동시에 쓰이는 파티션 키 개수(S3 객체 수 추정용). 비워두면 기본값(1개)으로 계산한다.
+     */
+    firehosePartitionKeyCount?: number;
+    /**
+     * 13단계: Kinesis Data Firehose 전용, firehoseDynamicPartitioningEnabled일 때만 의미 있음 —
+     * 버퍼 크기(MB, S3 객체 수 추정용). 비워두면 기본값(128MB)으로 계산한다.
+     */
+    firehoseBufferSizeMb?: number;
+    /**
+     * 13단계: Kinesis Data Firehose 전용, firehoseDynamicPartitioningEnabled일 때만 의미 있음 —
+     * JQ 파서 사용 여부. 켜면 한 달 내내(730시간) 켜져 있다고 가정해 요금을 계산한다.
+     */
+    firehoseJqParserEnabled?: boolean;
   };
 }
 

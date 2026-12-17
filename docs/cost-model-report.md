@@ -1,6 +1,6 @@
 # 비용 계산 방식 및 산정 현황 보고서
 
-작성일: 2026-12-10 (2026-12-16 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand)·S3·SQS·SNS·Route 53·WAF·Global Accelerator·Kinesis Data Streams(On-Demand) 비용 계산 구현 반영)
+작성일: 2026-12-10 (2026-12-17 갱신 — API Gateway·ECS(EC2 launch type)·App Runner·Elastic Beanstalk·DynamoDB(On-Demand)·S3·SQS·SNS·Route 53·WAF·Global Accelerator·Kinesis Data Streams(On-Demand)·Kinesis Data Firehose 비용 계산 구현 반영)
 대상: 현재 main에 반영된 비용 계산 로직 전체
 
 ---
@@ -230,6 +230,25 @@ HTTP/HTTPS 전달 비용 = max(0, 월 발행 건수 × HTTP 구독자 수 − 10
 - 트래픽이 없어도(레코드 RPS 0) 스트림-시간 고정 요금은 계속 붙으므로, NAT Gateway와 같은 방식으로 0으로 보고 계속 계산하며 isPartial로 표시한다.
 - 가격은 us-east-1 기준, 2026-12-16 AWS Price List Bulk API(`AmazonKinesis` 서비스): 스트림-시간(SKU `S69RFKAH58MYJ6TF`) 시간당 $0.04. 수신(SKU `826E7FJQWVKN3CBH`) GB당 $0.08. 조회(SKU `PNHYMNK9TM59MTU8`, GetRecords 컨슈머 기준) GB당 $0.04. 무료 제공량 없음.
 
+### 2.18 Kinesis Data Firehose — 수집 티어 요금 + 포맷 변환/동적 파티셔닝(선택), 사용량 기반(13단계, 가장 최근 추가)
+```
+월 수집 GB = RPS × 레코드 평균 크기(KB) × 730시간 × 3600 ÷ 1,000,000
+수집 요금 = 3단 티어(첫 500,000GB $0.029/GB, 다음 1,536,000GB $0.025/GB, 초과분 $0.020/GB)
+포맷 변환 요금(선택) = 월 수집 GB × $0.018
+동적 파티셔닝(선택) = 월 수집 GB × $0.02
+                    + (월 수집 MB ÷ 버퍼 크기(MB) × 파티션 키 개수) ÷ 1,000 × $0.005
+                    + (JQ 파서 사용 시) $0.07 × 730시간
+월 비용 = 수집 요금 + 포맷 변환 요금(켜져 있으면) + 동적 파티셔닝 3항목 합(켜져 있으면)
+```
+- **소스가 Direct PUT이든 Kinesis Data Streams든 요율이 완전히 같아서, 소스 종류를 캔버스에서 판별하는 로직을 두지 않는다**(성우와 합의, 2026-12-17) — "어떤 노드를 Firehose에 연결할지"는 그리는 사람의 설계 선택일 뿐, 비용 계산 로직에는 영향이 없다.
+- 수집 요금은 **5KB 단위로 반올림하는 표준 티어 요금을 그대로 구현**한다(성우 결정, 2026-12-17) — AWS Price List Bulk API에 "반올림 없는 플랫 요금"(no-rounding, $0.08/GB) 옵션도 존재하지만 공식 가격 페이지가 설명하는 기본 모델이 아니라서 채택하지 않았다. 이 프로젝트가 다루는 트래픽 규모에서는 사실상 항상 1단 요금($0.029/GB)만 적용되지만, 정확성을 위해 3단 티어 계산을 그대로 구현했다.
+- 레코드 평균 크기(KB)는 Kinesis Data Streams와 같은 패턴 — 기본값 5KB(가정)를 제공하되 직접 바꿀 수 있다.
+- **포맷 변환·동적 파티셔닝은 둘 다 기본 꺼짐인 선택 기능**(성우 결정, 2026-12-17: "S3에 쌓은 데이터를 분석할 계획이 있으면 보통 둘 다 켠다"는 설명과 함께 둘 다 반영하기로 함).
+- 동적 파티셔닝의 "S3 객체 수" 요금을 계산하려면 "파티션 키 개수"와 "버퍼 크기(MB)" 가정이 필요해서, 새 입력 필드 2개(기본값 각각 1개/128MB)를 추가했다(성우 결정, 2026-12-17) — 객체 수 = (월 수집 MB ÷ 버퍼 크기) × 파티션 키 개수.
+- JQ 파서 요금은 "JQ 파서 사용" 토글을 켜면 한 달 내내(730시간) 켜져 있다고 가정해 계산한다(성우 결정, 2026-12-17) — 동적 파티셔닝이 꺼져 있으면 이 토글 자체가 의미 없어 숨긴다.
+- 트래픽이 없어도(레코드 RPS 0) 고정 요금이 없어서 요금 자체가 0원이지만, Kinesis Data Streams와 일관되게 "needs-input"으로 막지 않고 항상 계산하며 isPartial로 표시한다.
+- 가격은 us-east-1 기준, 2026-12-17 AWS Price List Bulk API(`AmazonKinesisFirehose` 서비스): 수집(SKU `B674W3KVY282C9AV`, usagetype `USE1-BilledBytes`, group "Batch Processing") 3단 티어 $0.029/$0.025/$0.020 per GB. 포맷 변환(SKU `MHBWEUY8DCMVQ66Y`) GB당 $0.018. 동적 파티셔닝 처리(SKU `WBB3WSH3G5E5NK3F`) GB당 $0.02, S3 객체(SKU `672ZXFMAWFMXFU89`) 1,000개당 $0.005, JQ 파서(SKU `7EYXASUNJEVDHMAB`) 시간당 $0.07. 무료 제공량 없음.
+
 ---
 
 ## 3. 계산에 아예 들어가지 않는 것 (3가지 성격이 다름)
@@ -237,7 +256,7 @@ HTTP/HTTPS 전달 비용 = max(0, 월 발행 건수 × HTTP 구독자 수 − 10
 | 성격 | 예시 | 처리 방식 |
 |---|---|---|
 | **AWS가 이 타입 자체에 요금을 안 매김** (`costFree`) | USER, VPC, Subnet, IAM, TEXT_BOX, Auto Scaling Group 등 | 비용 탭 "계산 대상" 분모에서 제외(합계·분모 모두 안 건드림) |
-| **지원 목록에 아직 없는 타입** (`not-supported`) | EventBridge, Kinesis Data Firehose 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절, S3/SQS/SNS는 2.11~2.13절, Route 53/WAF/Global Accelerator는 2.14~2.16절, Kinesis Data Streams는 2.17절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
+| **지원 목록에 아직 없는 타입** (`not-supported`) | EventBridge 등 (COST_RELEVANT_TYPES 밖, Lambda는 2.6절, DynamoDB는 2.10절, S3/SQS/SNS는 2.11~2.13절, Route 53/WAF/Global Accelerator는 2.14~2.16절, Kinesis Data Streams는 2.17절, Kinesis Data Firehose는 2.18절 추가로 제외됨) | 하한값 처리, "아직 지원하지 않아요" 표시 |
 | **지원은 하지만 입력이 부족해서 못 구함** (`needs-preset`/`needs-input`) | 프리셋 안 고름, Fargate vCPU 안 고름, ALB 연결당 요청수 없음 | 하한값 처리, 이유별 안내 문구 |
 
 ---
@@ -292,4 +311,6 @@ DynamoDB 인스펙터로 아이템 크기 등을 바꿔 저장하려 하니 "저
 7. ~~DynamoDB의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.10절 참고, On-Demand 모드만). **DynamoDB Provisioned 모드**(WCU/RCU 예약 + 오토스케일링)는 이 캔버스에 없는 새로운 입력 개념(용량 예약치, 오토스케일링 목표)이 필요해서 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(아이템 크기·읽기쓰기비율 가정)은 나중에 Provisioned을 추가할 때도 재사용 가능하다.
 8. ~~S3/SQS/SNS의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.11~2.13절 참고). **S3 Glacier의 검색(Retrieval) 요금과 조기 삭제 수수료**는 Expedited/Standard/Bulk 속도별 복잡도 때문에 범위 밖으로 남겼다(성우 결정, 2026-12-16) — 저장료+요청료만 우선 반영. **SNS의 이메일/SMS/모바일 푸시 구독 요금**도 이 캔버스에 해당 컴포넌트 타입이 없어서 범위 밖(SQS/Lambda 구독만 자동으로 무료 판정, 그 외는 전부 HTTP/HTTPS 유료로 간주).
 9. ~~Route 53/WAF/Global Accelerator의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.14~2.16절 참고). **Route 53 호스팅 영역 개수 직접 입력 필드**는 TODO로 남겼다(성우 결정, 2026-12-16) — 지금은 노드 1개 = 영역 1개로 고정, 나중에 여러 도메인을 한 그림에 그리는 수요가 생기면 추가. **Route 53 라우팅 정책(지연 시간 기반/지리적/가중치) 선택 필드**도 TODO로 남겼다(같은 날 결정) — 지금은 표준 쿼리 단가만 반영. **Global Accelerator의 리전 쌍별 데이터 전송 프리미엄**은 이 프로젝트의 "단일 리전" 단순화 전제와 맞지 않아 범위 밖으로 남겼다(성우 결정, 2026-12-16) — 고정 시간당 요금만 반영.
+10. ~~Kinesis Data Streams의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.17절 참고, On-Demand 모드만). **Kinesis Data Streams Provisioned 모드**(샤드 수 직접 관리 + 샤드-시간/PUT 페이로드 단위 요금)는 DynamoDB Provisioned와 같은 이유(이 캔버스에 없는 새로운 입력 개념인 "샤드 수"가 필요)로 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(레코드 크기 가정, 컨슈머 수 자동 판단)은 나중에 Provisioned을 추가할 때도 재사용 가능하다. **확장/장기 보관 요금과 Enhanced Fan-Out**도 같은 날 범위 밖으로 남겼다.
+11. ~~Kinesis Data Firehose의 기본 비용 계산 부재~~ — 2026-12-17 구현 완료(2.18절 참고). 소스(Direct PUT/Kinesis Data Streams) 구분은 요율이 같아서 애초에 범위에 넣지 않았다(2.18절 참고, 판별 로직 자체가 불필요). **수집 요금의 "반올림 없는 플랫 요금"(no-rounding) 대안**은 공식 가격 페이지의 기본 모델이 아니라서 채택하지 않았다(성우 결정, 2026-12-17) — 5KB 반올림 표준 티어 요금만 구현. **MSK를 소스로 쓰는 Firehose, Snowflake/Apache Iceberg 등 S3 외 목적지, VPC 전용 전달(VPC Delivery)**은 이 캔버스에 해당 컴포넌트/개념이 없어서 범위 밖.
 10. ~~Kinesis Data Streams의 기본 비용 계산 부재~~ — 2026-12-16 구현 완료(2.17절 참고, On-Demand 모드만). **Kinesis Data Streams Provisioned 모드**(샤드 수 직접 관리 + 샤드-시간/PUT 페이로드 단위 요금)는 DynamoDB Provisioned와 같은 이유(이 캔버스에 없는 새로운 입력 개념인 "샤드 수"가 필요)로 범위 밖으로 남겼다(성우 결정, 2026-12-16) — On-Demand에서 만든 RPS 기반 공식(레코드 크기 가정, 컨슈머 수 자동 판단)은 나중에 Provisioned을 추가할 때도 재사용 가능하다. **확장/장기 보관 요금과 Enhanced Fan-Out**도 같은 날 범위 밖으로 남겼다.

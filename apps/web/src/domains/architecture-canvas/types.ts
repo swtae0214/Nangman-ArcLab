@@ -96,6 +96,18 @@ export interface FlowNodeData extends Record<string, unknown> {
   wafRuleCount?: number;
   /** 12단계: KINESIS_DATA_STREAMS 전용 — 레코드 1건의 평균 크기(KB). 비워두면 기본값(5KB, 가정)으로 계산한다. */
   kinesisAvgRecordSizeKb?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 전용 — 레코드 1건의 평균 크기(KB). 비워두면 기본값(5KB, 가정)으로 계산한다. */
+  firehoseAvgRecordSizeKb?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 전용 — 포맷 변환 사용 여부. 기본 꺼짐. */
+  firehoseFormatConversionEnabled?: boolean;
+  /** 13단계: KINESIS_DATA_FIREHOSE 전용 — 동적 파티셔닝 사용 여부. 기본 꺼짐. */
+  firehoseDynamicPartitioningEnabled?: boolean;
+  /** 13단계: KINESIS_DATA_FIREHOSE 전용, 동적 파티셔닝 켜졌을 때만 의미 있음 — 파티션 키 개수. */
+  firehosePartitionKeyCount?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 전용, 동적 파티셔닝 켜졌을 때만 의미 있음 — 버퍼 크기(MB). */
+  firehoseBufferSizeMb?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 전용, 동적 파티셔닝 켜졌을 때만 의미 있음 — JQ 파서 사용 여부. */
+  firehoseJqParserEnabled?: boolean;
 }
 
 export type FlowNode = Node<FlowNodeData, ComponentType>;
@@ -216,6 +228,18 @@ export interface SelectedElementInfo {
   wafRuleCount?: number;
   /** 12단계: KINESIS_DATA_STREAMS 노드일 때만 값이 있다 — 레코드 1건의 평균 크기(KB). */
   kinesisAvgRecordSizeKb?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 노드일 때만 값이 있다 — 레코드 1건의 평균 크기(KB). */
+  firehoseAvgRecordSizeKb?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 노드일 때만 값이 있다 — 포맷 변환 사용 여부. */
+  firehoseFormatConversionEnabled?: boolean;
+  /** 13단계: KINESIS_DATA_FIREHOSE 노드일 때만 값이 있다 — 동적 파티셔닝 사용 여부. */
+  firehoseDynamicPartitioningEnabled?: boolean;
+  /** 13단계: KINESIS_DATA_FIREHOSE 노드일 때만 값이 있다, 동적 파티셔닝 켜졌을 때만 의미 있음 — 파티션 키 개수. */
+  firehosePartitionKeyCount?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 노드일 때만 값이 있다, 동적 파티셔닝 켜졌을 때만 의미 있음 — 버퍼 크기(MB). */
+  firehoseBufferSizeMb?: number;
+  /** 13단계: KINESIS_DATA_FIREHOSE 노드일 때만 값이 있다, 동적 파티셔닝 켜졌을 때만 의미 있음 — JQ 파서 사용 여부. */
+  firehoseJqParserEnabled?: boolean;
   /**
    * 15단계: 컴퓨트 노드일 때만 값이 있다 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로
    * 호출하는 대상(S3/SQS 등) 각각이 그 역할에서 막혀 있는지. 디자인 검토 피드백: 권한의 주체는
@@ -292,6 +316,12 @@ export function graphToFlow(graph: ArchitectureGraph): { nodes: FlowNode[]; edge
         sqsRequestsPerMessage: node.data.sqsRequestsPerMessage,
         wafRuleCount: node.data.wafRuleCount,
         kinesisAvgRecordSizeKb: node.data.kinesisAvgRecordSizeKb,
+        firehoseAvgRecordSizeKb: node.data.firehoseAvgRecordSizeKb,
+        firehoseFormatConversionEnabled: node.data.firehoseFormatConversionEnabled,
+        firehoseDynamicPartitioningEnabled: node.data.firehoseDynamicPartitioningEnabled,
+        firehosePartitionKeyCount: node.data.firehosePartitionKeyCount,
+        firehoseBufferSizeMb: node.data.firehoseBufferSizeMb,
+        firehoseJqParserEnabled: node.data.firehoseJqParserEnabled,
       },
       // 저장된 크기가 있으면(중첩 배치·리사이즈로 부모보다 작게 만든 그룹/리프 등) 그걸 그대로 쓰고,
       // 없을 때만(옛 데이터, 최초 생성 등) 기본 크기로 어림잡는다. 논리적 그룹(Target Group/ASG)은
@@ -380,6 +410,20 @@ export function flowToGraph(nodes: FlowNode[], edges: FlowEdge[]): ArchitectureG
       ...(node.data.sqsRequestsPerMessage != null ? { sqsRequestsPerMessage: node.data.sqsRequestsPerMessage } : {}),
       ...(node.data.wafRuleCount != null ? { wafRuleCount: node.data.wafRuleCount } : {}),
       ...(node.data.kinesisAvgRecordSizeKb != null ? { kinesisAvgRecordSizeKb: node.data.kinesisAvgRecordSizeKb } : {}),
+      ...(node.data.firehoseAvgRecordSizeKb != null ? { firehoseAvgRecordSizeKb: node.data.firehoseAvgRecordSizeKb } : {}),
+      ...(node.data.firehoseFormatConversionEnabled != null
+        ? { firehoseFormatConversionEnabled: node.data.firehoseFormatConversionEnabled }
+        : {}),
+      ...(node.data.firehoseDynamicPartitioningEnabled != null
+        ? { firehoseDynamicPartitioningEnabled: node.data.firehoseDynamicPartitioningEnabled }
+        : {}),
+      ...(node.data.firehosePartitionKeyCount != null
+        ? { firehosePartitionKeyCount: node.data.firehosePartitionKeyCount }
+        : {}),
+      ...(node.data.firehoseBufferSizeMb != null ? { firehoseBufferSizeMb: node.data.firehoseBufferSizeMb } : {}),
+      ...(node.data.firehoseJqParserEnabled != null
+        ? { firehoseJqParserEnabled: node.data.firehoseJqParserEnabled }
+        : {}),
     },
   }));
   const graphEdges: GraphEdge[] = edges.map((edge) => ({

@@ -223,6 +223,39 @@ export class NodeDataDto {
   @IsNumber()
   @Min(0)
   kinesisAvgRecordSizeKb?: number;
+
+  // 13단계: Kinesis Data Firehose 전용 — 레코드 1건의 평균 크기(KB).
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  firehoseAvgRecordSizeKb?: number;
+
+  // 13단계: Kinesis Data Firehose 전용 — 포맷 변환 사용 여부.
+  @IsOptional()
+  @IsBoolean()
+  firehoseFormatConversionEnabled?: boolean;
+
+  // 13단계: Kinesis Data Firehose 전용 — 동적 파티셔닝 사용 여부.
+  @IsOptional()
+  @IsBoolean()
+  firehoseDynamicPartitioningEnabled?: boolean;
+
+  // 13단계: Kinesis Data Firehose 전용 — 동시에 쓰이는 파티션 키 개수.
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  firehosePartitionKeyCount?: number;
+
+  // 13단계: Kinesis Data Firehose 전용 — 버퍼 크기(MB).
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  firehoseBufferSizeMb?: number;
+
+  // 13단계: Kinesis Data Firehose 전용 — JQ 파서 사용 여부.
+  @IsOptional()
+  @IsBoolean()
+  firehoseJqParserEnabled?: boolean;
 }
 
 export class GraphNodeDto {

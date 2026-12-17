@@ -15,6 +15,7 @@ import { DynamoDbInspectorSection } from "./DynamoDbInspectorSection";
 import { FargateInspectorSection } from "./FargateInspectorSection";
 import { IamInspectorSection } from "./IamInspectorSection";
 import { computeGlobalMonthlyFigures, GlobalTrafficSummarySection } from "./GlobalTrafficSummarySection";
+import { FirehoseInspectorSection } from "./FirehoseInspectorSection";
 import { KinesisInspectorSection } from "./KinesisInspectorSection";
 import { LambdaInspectorSection } from "./LambdaInspectorSection";
 import { LoadBalancerInspectorSection } from "./LoadBalancerInspectorSection";
@@ -69,6 +70,12 @@ interface SelectionDetailPanelProps {
       sqsRequestsPerMessage?: number;
       wafRuleCount?: number;
       kinesisAvgRecordSizeKb?: number;
+      firehoseAvgRecordSizeKb?: number;
+      firehoseFormatConversionEnabled?: boolean;
+      firehoseDynamicPartitioningEnabled?: boolean;
+      firehosePartitionKeyCount?: number;
+      firehoseBufferSizeMb?: number;
+      firehoseJqParserEnabled?: boolean;
     },
   ) => void;
   onUpdateCapacitySettings: (nodeId: string, patch: { instanceCount?: number }) => void;
@@ -514,6 +521,10 @@ export function SelectionDetailPanel({
           consumerCount={graph.edges.filter((edge) => edge.source === elementInfo.id).length}
           onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings}
         />
+      )}
+
+      {elementInfo.type === "KINESIS_DATA_FIREHOSE" && (
+        <FirehoseInspectorSection elementInfo={elementInfo} onUpdateUsageBasedCostSettings={onUpdateUsageBasedCostSettings} />
       )}
 
       <IamInspectorSection elementInfo={elementInfo} onUpdateIamBlockedTargets={onUpdateIamBlockedTargets} onFocusNodes={onFocusNodes} />

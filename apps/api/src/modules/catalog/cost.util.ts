@@ -8,6 +8,7 @@ import {
   computeDirectToUserNodeIds,
   computeDynamoDbCost,
   computeFargateCost,
+  computeFirehoseCost,
   computeInternetEgressCost,
   computeLambdaCost,
   computeGlobalAcceleratorCost,
@@ -29,6 +30,9 @@ import {
   DEFAULT_DYNAMODB_ITEM_SIZE_KB,
   DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_FIREHOSE_AVG_RECORD_SIZE_KB,
+  DEFAULT_FIREHOSE_BUFFER_SIZE_MB,
+  DEFAULT_FIREHOSE_PARTITION_KEY_COUNT,
   DEFAULT_KINESIS_AVG_RECORD_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -239,6 +243,28 @@ export function estimateMonthlyCostUsd(graph: ArchitectureGraph, presets: Compon
       const avgRecordSizeKb = node.data.kinesisAvgRecordSizeKb ?? DEFAULT_KINESIS_AVG_RECORD_SIZE_KB;
       const consumerCount = countOutgoingEdges(node.id, graph.edges);
       total += computeKinesisDataStreamsCost({ rps, avgRecordSizeKb, consumerCount }).monthlyCostUsd;
+      continue;
+    }
+
+    // 13단계: Kinesis Data Firehose도 수신 데이터가 없어도(RPS=0) 티어 1단 요금은 GB=0이라
+    // 어차피 0원이지만, 포맷 변환/동적 파티셔닝을 켜둔 상태라면 계산 자체는 계속 진행해야 한다.
+    if (node.type === 'KINESIS_DATA_FIREHOSE') {
+      const rps = rpsByNodeId.get(node.id) ?? 0;
+      const avgRecordSizeKb = node.data.firehoseAvgRecordSizeKb ?? DEFAULT_FIREHOSE_AVG_RECORD_SIZE_KB;
+      const formatConversionEnabled = node.data.firehoseFormatConversionEnabled ?? false;
+      const dynamicPartitioningEnabled = node.data.firehoseDynamicPartitioningEnabled ?? false;
+      const partitionKeyCount = node.data.firehosePartitionKeyCount ?? DEFAULT_FIREHOSE_PARTITION_KEY_COUNT;
+      const bufferSizeMb = node.data.firehoseBufferSizeMb ?? DEFAULT_FIREHOSE_BUFFER_SIZE_MB;
+      const jqParserEnabled = node.data.firehoseJqParserEnabled ?? false;
+      total += computeFirehoseCost({
+        rps,
+        avgRecordSizeKb,
+        formatConversionEnabled,
+        dynamicPartitioningEnabled,
+        partitionKeyCount,
+        bufferSizeMb,
+        jqParserEnabled,
+      }).monthlyCostUsd;
       continue;
     }
 

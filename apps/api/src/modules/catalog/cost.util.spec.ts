@@ -515,6 +515,35 @@ describe('estimateMonthlyCostUsd', () => {
     });
   });
 
+  describe('13단계: Kinesis Data Firehose', () => {
+    it('수집 트래픽이 없으면 요금이 0원이다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('fh', 'KINESIS_DATA_FIREHOSE')], edges: [] };
+      expect(estimateMonthlyCostUsd(graph, [])).toBe(0);
+    });
+
+    it('레코드 트래픽이 있으면 5KB 티어 요금(1단, $0.029/GB)으로 수집 요금이 계산된다', () => {
+      const graph: ArchitectureGraph = { nodes: [node('fh', 'KINESIS_DATA_FIREHOSE', { trafficOverrideRps: 100 })], edges: [] };
+      // 100rps * 5KB * 730시간 / 1,000,000 = 1314GB → 1314 * 0.029 = $38.106
+      expect(estimateMonthlyCostUsd(graph, [])).toBeCloseTo(38.11, 1);
+    });
+
+    it('포맷 변환·동적 파티셔닝을 켜면 끄고 있을 때보다 합계가 커진다', () => {
+      const off: ArchitectureGraph = { nodes: [node('fh', 'KINESIS_DATA_FIREHOSE', { trafficOverrideRps: 100 })], edges: [] };
+      const on: ArchitectureGraph = {
+        nodes: [
+          node('fh', 'KINESIS_DATA_FIREHOSE', {
+            trafficOverrideRps: 100,
+            firehoseFormatConversionEnabled: true,
+            firehoseDynamicPartitioningEnabled: true,
+            firehoseJqParserEnabled: true,
+          }),
+        ],
+        edges: [],
+      };
+      expect(estimateMonthlyCostUsd(on, [])).toBeGreaterThan(estimateMonthlyCostUsd(off, []));
+    });
+  });
+
   /**
    * 4단계: CDN 없이 사용자에게 직접 응답하는 경로(= USER에서 바로 연결된, CDN이 아닌 노드)의
    * 인터넷 아웃바운드 전송 요금 — apps/web의 node-cost.ts와 같은 판정 기준을 쓰는지 확인한다.

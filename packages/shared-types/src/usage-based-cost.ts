@@ -1196,3 +1196,132 @@ export function computeKinesisDataStreamsCost(input: KinesisDataStreamsCostInput
     monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
   };
 }
+
+// ── Kinesis Data Firehose ───────────────────────────────────────────────
+
+/**
+ * 13단계: Firehose는 소스가 Direct PUT이든 Kinesis Data Streams든 "5KB 단위로 반올림한 수신
+ * 데이터량(GB)"을 기준으로 같은 티어 요금을 매긴다(성우와 합의: 소스 구분은 캔버스를 그리는 사용자의
+ * 설계 선택일 뿐, 요금 계산 로직에는 영향이 없다 — 2026-12-17). 평균 레코드 크기(KB) 가정으로 RPS를
+ * GB/월로 환산하는 방식은 Kinesis Data Streams와 동일한 패턴을 재사용한다.
+ *
+ * 수집 요금은 3단 티어: 월 500,000GB(≈500TB)까지 GB당 $0.029, 다음 1,536,000GB(≈1.5PB)까지 GB당
+ * $0.025, 그 이상은 GB당 $0.020 (AWS Price List Bulk API, 2026-12-17, us-east-1, servicecode
+ * "AmazonKinesisFirehose", SKU "B674W3KVY282C9AV", usagetype "USE1-BilledBytes", group "Batch
+ * Processing"). 이 프로젝트가 다루는 트래픽 규모에서는 사실상 항상 1단 요금만 적용되지만, 정확성을
+ * 위해 3단 티어 계산을 그대로 구현한다.
+ *
+ * 포맷 변환(JSON→Parquet/ORC, 선택 기능, 기본 꺼짐)은 GB당 $0.018 고정(SKU
+ * "MHBWEUY8DCMVQ66Y", usagetype "USE1-DFCBilledBytes").
+ *
+ * 동적 파티셔닝(선택 기능, 기본 꺼짐)은 세 항목 합산(성우 결정 2026-12-17: 세 항목 모두 반영):
+ * (1) GB당 처리 요금 $0.02(SKU "WBB3WSH3G5E5NK3F", usagetype "USE1-DPBytesDelivered"),
+ * (2) S3 객체 1,000개당 $0.005(SKU "672ZXFMAWFMXFU89", usagetype "USE1-S3DeliveryObjectCount") —
+ * 객체 수는 "파티션 키 개수"와 "버퍼 크기(MB)" 두 가정으로 추정(새 입력 필드, 기본값 각각 1개/128MB):
+ * 객체 수 = (월 수신 MB ÷ 버퍼 크기) × 파티션 키 개수,
+ * (3) JQ 파서 처리 시간당 $0.07(SKU "7EYXASUNJEVDHMAB", usagetype "USE1-MetadataProcessingDuration")
+ * — JQ 파서 사용 토글을 켜면 한 달 내내(730시간) 켜져 있다고 가정(성우 결정 2026-12-17).
+ * 출처: https://aws.amazon.com/kinesis/data-firehose/pricing/
+ */
+export const DEFAULT_FIREHOSE_AVG_RECORD_SIZE_KB = 5;
+export const DEFAULT_FIREHOSE_PARTITION_KEY_COUNT = 1;
+export const DEFAULT_FIREHOSE_BUFFER_SIZE_MB = 128;
+
+const FIREHOSE_INGESTION_TIER1_UPPER_GB = 512_000;
+const FIREHOSE_INGESTION_TIER2_UPPER_GB = 2_048_000;
+const FIREHOSE_INGESTION_TIER1_USD_PER_GB = 0.029;
+const FIREHOSE_INGESTION_TIER2_USD_PER_GB = 0.025;
+const FIREHOSE_INGESTION_TIER3_USD_PER_GB = 0.02;
+const FIREHOSE_FORMAT_CONVERSION_USD_PER_GB = 0.018;
+const FIREHOSE_DYNAMIC_PARTITIONING_USD_PER_GB = 0.02;
+const FIREHOSE_S3_OBJECT_USD_PER_THOUSAND = 0.005;
+const FIREHOSE_JQ_PARSER_HOURLY_USD = 0.07;
+const FIREHOSE_HOURS_PER_MONTH = 730;
+const MB_PER_GB = 1_000;
+
+function computeFirehoseIngestionCostUsd(monthlyIngestedGb: number): number {
+  let remainingGb = monthlyIngestedGb;
+  let costUsd = 0;
+
+  const tier1Gb = Math.min(remainingGb, FIREHOSE_INGESTION_TIER1_UPPER_GB);
+  costUsd += tier1Gb * FIREHOSE_INGESTION_TIER1_USD_PER_GB;
+  remainingGb -= tier1Gb;
+
+  const tier2Gb = Math.min(remainingGb, FIREHOSE_INGESTION_TIER2_UPPER_GB - FIREHOSE_INGESTION_TIER1_UPPER_GB);
+  costUsd += tier2Gb * FIREHOSE_INGESTION_TIER2_USD_PER_GB;
+  remainingGb -= tier2Gb;
+
+  costUsd += remainingGb * FIREHOSE_INGESTION_TIER3_USD_PER_GB;
+
+  return costUsd;
+}
+
+export interface FirehoseCostInput {
+  /** 이 Firehose로 들어오는 레코드 RPS(소스가 Direct PUT이든 Kinesis Data Streams든 동일하게 취급). */
+  rps: number;
+  avgRecordSizeKb: number;
+  formatConversionEnabled: boolean;
+  dynamicPartitioningEnabled: boolean;
+  /** dynamicPartitioningEnabled일 때만 의미 있음. */
+  partitionKeyCount: number;
+  /** dynamicPartitioningEnabled일 때만 의미 있음. */
+  bufferSizeMb: number;
+  /** dynamicPartitioningEnabled일 때만 의미 있음. */
+  jqParserEnabled: boolean;
+}
+
+export interface FirehoseCostResult {
+  monthlyIngestedGb: number;
+  ingestionMonthlyCostUsd: number;
+  formatConversionMonthlyCostUsd: number;
+  dynamicPartitioningProcessingMonthlyCostUsd: number;
+  dynamicPartitioningObjectCount: number;
+  dynamicPartitioningObjectMonthlyCostUsd: number;
+  jqParserMonthlyCostUsd: number;
+  monthlyCostUsd: number;
+}
+
+export function computeFirehoseCost(input: FirehoseCostInput): FirehoseCostResult {
+  const monthlyIngestedGb = (input.rps * input.avgRecordSizeKb * SECONDS_PER_MONTH) / KB_PER_GB;
+  const ingestionMonthlyCostUsd = computeFirehoseIngestionCostUsd(monthlyIngestedGb);
+
+  const formatConversionMonthlyCostUsd = input.formatConversionEnabled
+    ? monthlyIngestedGb * FIREHOSE_FORMAT_CONVERSION_USD_PER_GB
+    : 0;
+
+  let dynamicPartitioningProcessingMonthlyCostUsd = 0;
+  let dynamicPartitioningObjectCount = 0;
+  let dynamicPartitioningObjectMonthlyCostUsd = 0;
+  let jqParserMonthlyCostUsd = 0;
+
+  if (input.dynamicPartitioningEnabled) {
+    dynamicPartitioningProcessingMonthlyCostUsd = monthlyIngestedGb * FIREHOSE_DYNAMIC_PARTITIONING_USD_PER_GB;
+
+    const monthlyIngestedMb = monthlyIngestedGb * MB_PER_GB;
+    const bufferSizeMb = Math.max(1, input.bufferSizeMb);
+    dynamicPartitioningObjectCount = (monthlyIngestedMb / bufferSizeMb) * Math.max(0, input.partitionKeyCount);
+    dynamicPartitioningObjectMonthlyCostUsd = (dynamicPartitioningObjectCount / 1_000) * FIREHOSE_S3_OBJECT_USD_PER_THOUSAND;
+
+    if (input.jqParserEnabled) {
+      jqParserMonthlyCostUsd = FIREHOSE_JQ_PARSER_HOURLY_USD * FIREHOSE_HOURS_PER_MONTH;
+    }
+  }
+
+  const monthlyCostUsd =
+    ingestionMonthlyCostUsd +
+    formatConversionMonthlyCostUsd +
+    dynamicPartitioningProcessingMonthlyCostUsd +
+    dynamicPartitioningObjectMonthlyCostUsd +
+    jqParserMonthlyCostUsd;
+
+  return {
+    monthlyIngestedGb: Math.round(monthlyIngestedGb * 100) / 100,
+    ingestionMonthlyCostUsd: Math.round(ingestionMonthlyCostUsd * 100) / 100,
+    formatConversionMonthlyCostUsd: Math.round(formatConversionMonthlyCostUsd * 100) / 100,
+    dynamicPartitioningProcessingMonthlyCostUsd: Math.round(dynamicPartitioningProcessingMonthlyCostUsd * 100) / 100,
+    dynamicPartitioningObjectCount: Math.round(dynamicPartitioningObjectCount),
+    dynamicPartitioningObjectMonthlyCostUsd: Math.round(dynamicPartitioningObjectMonthlyCostUsd * 100) / 100,
+    jqParserMonthlyCostUsd: Math.round(jqParserMonthlyCostUsd * 100) / 100,
+    monthlyCostUsd: Math.round(monthlyCostUsd * 100) / 100,
+  };
+}

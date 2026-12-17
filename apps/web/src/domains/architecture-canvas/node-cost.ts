@@ -9,6 +9,7 @@ import {
   computeCdnCost,
   computeDynamoDbCost,
   computeFargateCost,
+  computeFirehoseCost,
   computeGlobalAcceleratorCost,
   computeInternetEgressCost,
   computeKinesisDataStreamsCost,
@@ -27,6 +28,9 @@ import {
   DEFAULT_DYNAMODB_ITEM_SIZE_KB,
   DEFAULT_DYNAMODB_WRITE_RATIO_PERCENT,
   DEFAULT_ENTRY_AVG_RESPONSE_SIZE_KB,
+  DEFAULT_FIREHOSE_AVG_RECORD_SIZE_KB,
+  DEFAULT_FIREHOSE_BUFFER_SIZE_MB,
+  DEFAULT_FIREHOSE_PARTITION_KEY_COUNT,
   DEFAULT_KINESIS_AVG_RECORD_SIZE_KB,
   DEFAULT_LAMBDA_ARCHITECTURE,
   DEFAULT_LAMBDA_AVG_DURATION_MS,
@@ -767,6 +771,84 @@ function computeKinesisDataStreamsOutcome(node: FlowNode, edges: FlowEdge[], rps
   };
 }
 
+const FIREHOSE_EXCLUDED_ITEMS_NOTE = "소스가 Direct PUT이든 Kinesis Data Streams든 같은 요율 적용(요금 계산상 구분 없음)";
+
+/**
+ * 13단계: Kinesis Data Firehose는 수신 데이터가 0이어도(rps 0) 고정 요금이 없어 요금 자체가
+ * 0원이지만, Kinesis Data Streams와 일관되게 "needs-input"으로 막지 않고 항상 계산한다. 포맷
+ * 변환·동적 파티셔닝은 토글이 꺼져 있으면 아예 구성요소에 나타나지 않는다.
+ */
+function computeFirehoseOutcome(node: FlowNode, rpsByNodeId?: ReadonlyMap<string, number>): CostOutcome {
+  const rps = rpsByNodeId?.get(node.id) ?? 0;
+  const avgRecordSizeKb = node.data.firehoseAvgRecordSizeKb ?? DEFAULT_FIREHOSE_AVG_RECORD_SIZE_KB;
+  const formatConversionEnabled = node.data.firehoseFormatConversionEnabled ?? false;
+  const dynamicPartitioningEnabled = node.data.firehoseDynamicPartitioningEnabled ?? false;
+  const partitionKeyCount = node.data.firehosePartitionKeyCount ?? DEFAULT_FIREHOSE_PARTITION_KEY_COUNT;
+  const bufferSizeMb = node.data.firehoseBufferSizeMb ?? DEFAULT_FIREHOSE_BUFFER_SIZE_MB;
+  const jqParserEnabled = node.data.firehoseJqParserEnabled ?? false;
+  const result = computeFirehoseCost({
+    rps,
+    avgRecordSizeKb,
+    formatConversionEnabled,
+    dynamicPartitioningEnabled,
+    partitionKeyCount,
+    bufferSizeMb,
+    jqParserEnabled,
+  });
+
+  const components: CostComponent[] = [
+    {
+      label: "수집(Ingestion)",
+      quantity: result.monthlyIngestedGb,
+      unitCostUsd: result.monthlyIngestedGb > 0 ? result.ingestionMonthlyCostUsd / result.monthlyIngestedGb : 0,
+      subtotalUsd: result.ingestionMonthlyCostUsd,
+    },
+  ];
+  if (formatConversionEnabled) {
+    components.push({
+      label: "포맷 변환",
+      quantity: result.monthlyIngestedGb,
+      unitCostUsd: result.monthlyIngestedGb > 0 ? result.formatConversionMonthlyCostUsd / result.monthlyIngestedGb : 0,
+      subtotalUsd: result.formatConversionMonthlyCostUsd,
+    });
+  }
+  if (dynamicPartitioningEnabled) {
+    components.push({
+      label: "동적 파티셔닝(처리)",
+      quantity: result.monthlyIngestedGb,
+      unitCostUsd:
+        result.monthlyIngestedGb > 0 ? result.dynamicPartitioningProcessingMonthlyCostUsd / result.monthlyIngestedGb : 0,
+      subtotalUsd: result.dynamicPartitioningProcessingMonthlyCostUsd,
+    });
+    components.push({
+      label: "동적 파티셔닝(S3 객체)",
+      quantity: result.dynamicPartitioningObjectCount,
+      unitCostUsd:
+        result.dynamicPartitioningObjectCount > 0
+          ? result.dynamicPartitioningObjectMonthlyCostUsd / result.dynamicPartitioningObjectCount
+          : 0,
+      subtotalUsd: result.dynamicPartitioningObjectMonthlyCostUsd,
+    });
+    if (jqParserEnabled) {
+      components.push({
+        label: "JQ 파서",
+        quantity: 1,
+        unitCostUsd: result.jqParserMonthlyCostUsd,
+        subtotalUsd: result.jqParserMonthlyCostUsd,
+      });
+    }
+  }
+
+  const excludedItemsNote = `레코드 평균 크기 ${avgRecordSizeKb}KB(가정) · ${FIREHOSE_EXCLUDED_ITEMS_NOTE}`;
+
+  return {
+    monthlyCostUsd: sumComponents(components),
+    components,
+    excludedItemsNote,
+    ...(rps === 0 ? { isPartial: true, partialNote: "트래픽 연결 없음: 수집 0건" } : {}),
+  };
+}
+
 /**
  * 0단계: costFree 라인에 붙일 안내 문구. 6단계: ECS는 이제 WEB_SERVER와 같은 프리셋 기반 비용이
  * 계산돼서(PRESET_SELECTABLE_TYPES 참고) 더 이상 이 함수를 타지 않는다 — Fargate launch type은
@@ -843,6 +925,7 @@ export function summarizeArchitectureCost(
   let hasResolvedSqsWithDefaults = false;
   let hasResolvedWafWithDefaults = false;
   let hasResolvedKinesisWithDefaults = false;
+  let hasResolvedFirehoseWithDefaults = false;
 
   for (const node of nodes) {
     if (!node.type) continue;
@@ -922,6 +1005,8 @@ export function summarizeArchitectureCost(
       outcome = computeGlobalAcceleratorOutcome();
     } else if (node.type === "KINESIS_DATA_STREAMS") {
       outcome = computeKinesisDataStreamsOutcome(node, edges ?? [], rpsByNodeId);
+    } else if (node.type === "KINESIS_DATA_FIREHOSE") {
+      outcome = computeFirehoseOutcome(node, rpsByNodeId);
     } else {
       outcome = computeUsageBasedOutcome(node, nodes, rpsByNodeId);
     }
@@ -983,6 +1068,9 @@ export function summarizeArchitectureCost(
       }
       if (node.type === "KINESIS_DATA_STREAMS" && node.data.kinesisAvgRecordSizeKb === undefined) {
         hasResolvedKinesisWithDefaults = true;
+      }
+      if (node.type === "KINESIS_DATA_FIREHOSE" && node.data.firehoseAvgRecordSizeKb === undefined) {
+        hasResolvedFirehoseWithDefaults = true;
       }
     } else {
       isLowerBound = true;
@@ -1063,6 +1151,12 @@ export function summarizeArchitectureCost(
     costAssumptions.push({
       label: "Kinesis Data Streams",
       note: `레코드 평균 크기 ${DEFAULT_KINESIS_AVG_RECORD_SIZE_KB}KB는 기본값(직접 지정 안 함, 가정값)`,
+    });
+  }
+  if (hasResolvedFirehoseWithDefaults) {
+    costAssumptions.push({
+      label: "Kinesis Data Firehose",
+      note: `레코드 평균 크기 ${DEFAULT_FIREHOSE_AVG_RECORD_SIZE_KB}KB는 기본값(직접 지정 안 함, 가정값)`,
     });
   }
 

@@ -134,6 +134,12 @@ export interface ArchitectureCanvasHandle {
       sqsRequestsPerMessage?: number;
       wafRuleCount?: number;
       kinesisAvgRecordSizeKb?: number;
+      firehoseAvgRecordSizeKb?: number;
+      firehoseFormatConversionEnabled?: boolean;
+      firehoseDynamicPartitioningEnabled?: boolean;
+      firehosePartitionKeyCount?: number;
+      firehoseBufferSizeMb?: number;
+      firehoseJqParserEnabled?: boolean;
     },
   ) => void;
   /** F4: 프리셋 선택 가능 타입의 인스턴스 수를 우측 패널(용량 섹션)에서 바로 고칠 수 있게 해주는 통로. */
@@ -865,6 +871,16 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
       ...(node.type === "KINESIS_DATA_STREAMS"
         ? {
             kinesisAvgRecordSizeKb: node.data.kinesisAvgRecordSizeKb,
+          }
+        : {}),
+      ...(node.type === "KINESIS_DATA_FIREHOSE"
+        ? {
+            firehoseAvgRecordSizeKb: node.data.firehoseAvgRecordSizeKb,
+            firehoseFormatConversionEnabled: node.data.firehoseFormatConversionEnabled,
+            firehoseDynamicPartitioningEnabled: node.data.firehoseDynamicPartitioningEnabled,
+            firehosePartitionKeyCount: node.data.firehosePartitionKeyCount,
+            firehoseBufferSizeMb: node.data.firehoseBufferSizeMb,
+            firehoseJqParserEnabled: node.data.firehoseJqParserEnabled,
           }
         : {}),
       // 15단계: 컴퓨트 노드 전용 — 이 노드와 직접 연결된 IAM 역할들과, 이 노드가 실제로 호출하는
