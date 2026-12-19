@@ -61,18 +61,18 @@ export function DisplayMenu({
         <div className="mt-1 w-80 rounded-md border border-gray-200 bg-white p-1.5 shadow-lg dark:border-gray-700 dark:bg-gray-800">
           <MenuToggleRow
             label="트래픽"
-            description="선 굵기와 숫자로 요청량을 보여줘요"
+            description="경로를 선 굵기로, 요청량을 노드 아래 숫자로 보여줘요"
             checked={showTrafficFlow}
             onToggle={onToggleTrafficFlow}
             title="사용자 요청이 로드밸런서·서버를 거쳐 DB까지 이동하는 구간을, 순서대로 한 번 훑고 멈추는 점으로 보여줘요"
           />
           <div className="mb-1 flex flex-col gap-0.5 pl-6">
             <MenuCheckbox
-              label="선 위에 숫자 표시"
+              label="노드 아래에 트래픽(RPS) 표시"
               checked={showTrafficRps}
               disabled={!showTrafficFlow}
               onToggle={onToggleTrafficRps}
-              title="사용자(USER) 노드의 평균 RPS가 분배·호출선을 타고 각 선까지 흘러간 값을 선 위에 보여줘요"
+              title="사용자(USER) 노드의 평균 RPS가 분배·호출선을 타고 각 노드까지 흘러간 값을 그 노드 아래에 보여줘요"
             />
             <MenuCheckbox
               label="반복 재생"

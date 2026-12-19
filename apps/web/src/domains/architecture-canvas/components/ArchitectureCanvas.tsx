@@ -55,6 +55,7 @@ import { ReadOnlyProvider } from "../read-only-context";
 import { TrafficFlowArrivalProvider } from "../traffic-flow-arrival-context";
 import { computeIamBlockedCountByNodeId } from "../traffic-path";
 import { computeNodeRps, getDefaultCallsPerRequest, inferEdgeKind } from "../traffic-rps";
+import { TrafficRpsProvider } from "../traffic-rps-context";
 import { flowToGraph, graphToFlow, type FlowEdge, type FlowNode, type SelectedElementInfo } from "../types";
 import { CanvasToolbar, type CanvasInteractionMode } from "./CanvasToolbar";
 import { COMPONENT_DRAG_DATA_FORMAT } from "./ComponentPalette";
@@ -169,6 +170,7 @@ export interface ArchitectureCanvasHandle {
 }
 
 const EMPTY_PROBLEM_NODE_IDS: ReadonlySet<string> = new Set();
+const EMPTY_RPS_BY_NODE_ID: ReadonlyMap<string, number> = new Map();
 const EMPTY_NODE_HOP_DEPTH: ReadonlyMap<string, number> = new Map();
 
 /** 물리적 그룹(parentId 소속을 바꾸는 진짜 컨테이너) — 선택한 노드들을 그 안으로 옮긴다. */
@@ -257,43 +259,12 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
 
   // F4: CDN/LOAD_BALANCER의 사용량 기반 비용도 RPS가 있어야 계산되기 때문에, "트래픽" 토글과
-  // 무관하게 항상 계산해 둔다. 캔버스 위 숫자 표시만 체크박스로 켜고 끈다.
+  // 무관하게 항상 계산해 둔다. 캔버스 위 라벨 표시만 체크박스로 켜고 끈다(showTrafficRps가 꺼져
+  // 있으면 LeafNode에는 빈 Map을 내려줘서 아무것도 안 그리게 한다).
   const computedRpsByNodeId = useMemo(() => computeNodeRps(flowToGraph(nodes, edges)).rpsByNodeId, [nodes, edges]);
-  // 17단계: "선 위에 숫자 표시" 체크박스 — 각 선(엣지)이 실제로 나르는 RPS(상류 RPS × 분배 비율
-  // 또는 호출 배수)를 전부 미리 계산해 둔다. SelectionDetailPanel의 같은 계산(resultRps)과 결과가
-  // 같아야 해서 공식도 동일하게 맞췄다 — 다만 그쪽은 "선택된 노드의 이웃 선"만 계산하고 여기는
-  // "그래프의 모든 선"을 계산해야 해서(선 위 숫자 표시는 전체 경로에 다 붙으므로) 별도로 둔다.
-  const edgeRpsById = useMemo(() => {
-    const graphSnapshot = flowToGraph(nodes, edges);
-    const graphNodesById = new Map(graphSnapshot.nodes.map((n) => [n.id, n]));
-    const graphEdgesBySourceId = new Map<string, (typeof graphSnapshot.edges)[number][]>();
-    for (const graphEdge of graphSnapshot.edges) {
-      const list = graphEdgesBySourceId.get(graphEdge.source) ?? [];
-      list.push(graphEdge);
-      graphEdgesBySourceId.set(graphEdge.source, list);
-    }
-    const result = new Map<string, number>();
-    for (const graphEdge of graphSnapshot.edges) {
-      const kind = inferEdgeKind(graphEdge, graphNodesById, graphEdgesBySourceId);
-      if (kind === "replication") continue;
-      const sourceRps = computedRpsByNodeId.get(graphEdge.source);
-      if (sourceRps === undefined) continue;
-      if (kind === "distribution") {
-        const targetType = graphNodesById.get(graphEdge.target)?.type;
-        const siblings = (graphEdgesBySourceId.get(graphEdge.source) ?? []).filter(
-          (candidate) => graphNodesById.get(candidate.target)?.type === targetType,
-        );
-        const totalWeight = siblings.reduce((sum, sibling) => sum + (sibling.distributionWeight ?? 1), 0) || 1;
-        result.set(graphEdge.id, sourceRps * ((graphEdge.distributionWeight ?? 1) / totalWeight));
-      } else {
-        const sourceType = graphNodesById.get(graphEdge.source)?.type;
-        const targetType = graphNodesById.get(graphEdge.target)?.type;
-        const defaultCallsPerRequest = sourceType && targetType ? getDefaultCallsPerRequest(sourceType, targetType) : 1;
-        result.set(graphEdge.id, sourceRps * (graphEdge.callsPerRequest ?? defaultCallsPerRequest));
-      }
-    }
-    return result;
-  }, [nodes, edges, computedRpsByNodeId]);
+  // 17단계: RPS 숫자를 선 위로 옮겼다가, "비용·용량처럼 노드 단위로 보던 숫자가 선으로 흩어져서
+  // 보기 번거롭다"는 피드백으로 다시 노드 아래 표시로 되돌렸다.
+  const rpsByNodeId = showTrafficRps ? computedRpsByNodeId : EMPTY_RPS_BY_NODE_ID;
 
   // 14단계: IAM 노드 위 "▲ 차단 N" 배지 — "트래픽 흐름 보기" 토글과 무관하게 항상 보여줘서,
   // 마스터 스위치로 꺼둔(저장되는) 상태를 사용자가 패널을 안 열어도 계속 알 수 있게 한다.
@@ -348,15 +319,12 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
             isTrafficFlow: true,
             trafficFlowHopDepth: edgeHopDepthById?.get(edge.id) ?? 0,
             trafficFlowPlayToken: trafficFlowPlayToken ?? 0,
-            // 17단계: "선 위에 숫자 표시" 체크박스 — "트래픽"이 켜져 있는 경로 위에만 값을 얹는다
-            // (체크박스가 "트래픽" 토글 아래 하위 옵션이라, 상위가 꺼져 있으면 체크박스도 못 켠다).
-            trafficRpsValue: showTrafficRps ? edgeRpsById.get(edge.id) : undefined,
           },
         };
       }
       return edge;
     });
-  }, [edges, highlightedEdgeIds, blockedEdgeIds, edgeHopDepthById, trafficFlowPlayToken, showTrafficRps, edgeRpsById]);
+  }, [edges, highlightedEdgeIds, blockedEdgeIds, edgeHopDepthById, trafficFlowPlayToken]);
   const { screenToFlowPosition, deleteElements, fitView, zoomIn, zoomOut } = useReactFlow<FlowNode>();
   // 13단계: 캔버스 좌하단 도구모음 — 선택/손 도구 전환과 잠금 상태. 줌 배율은 react-flow 내부
   // zustand 스토어에서 직접 읽어와야(useStore) 버튼을 눌렀을 때 화면에 바로 반영된다.
@@ -1287,6 +1255,7 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
   return (
     <ProblemNodesProvider value={problemNodeIds ?? EMPTY_PROBLEM_NODE_IDS}>
       <ReadOnlyProvider value={readOnly}>
+        <TrafficRpsProvider value={rpsByNodeId}>
         <TrafficFlowArrivalProvider value={trafficFlowArrivalInfo}>
         <IamBlockedCountProvider value={iamBlockedCountByNodeId}>
         <NodeCostProvider value={showNodeCost ?? false}>
@@ -1382,6 +1351,7 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
         </NodeCostProvider>
         </IamBlockedCountProvider>
         </TrafficFlowArrivalProvider>
+        </TrafficRpsProvider>
       </ReadOnlyProvider>
     </ProblemNodesProvider>
   );

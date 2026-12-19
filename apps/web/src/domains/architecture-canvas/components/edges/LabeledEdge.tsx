@@ -93,10 +93,6 @@ export function LabeledEdge({
   // 14단계: IAM 권한이 없어서 실제로는 못 지나가는 구간 — 점(패킷)이 움직이는 대신, 선 가운데에
   // 고정된 ✕ 표시로 "여기서 막힌다"를 보여준다.
   const isTrafficBlocked = Boolean((data as { isTrafficBlocked?: boolean } | undefined)?.isTrafficBlocked);
-  // 17단계: "선 위에 숫자 표시" 체크박스 — 예전엔 노드 아래에 RPS를 보여줬지만, "이 선이 실제로
-  // 얼마나 나르는지"를 보려면 선 위가 더 직관적이라 옮겼다. 기존 사용자 라벨 칩과 겹치지 않도록
-  // 라벨보다 위쪽에 띄운다.
-  const trafficRpsValue = (data as { trafficRpsValue?: number } | undefined)?.trafficRpsValue;
   const edgePathId = `${id}-path`;
   const currentLabel = typeof label === "string" ? label : "";
   const [isEditing, setIsEditing] = useState(false);
@@ -188,24 +184,6 @@ export function LabeledEdge({
               className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-red-600 bg-white text-[11px] font-bold text-red-600 shadow dark:bg-gray-900"
             >
               ✕
-            </span>
-          </div>
-        </EdgeLabelRenderer>
-      )}
-      {trafficRpsValue !== undefined && (
-        <EdgeLabelRenderer>
-          <div
-            className="nodrag nopan"
-            style={{
-              position: "absolute",
-              pointerEvents: "none",
-              zIndex: 1000,
-              // 기존 라벨 칩은 선 위(labelY)에 그대로 뜨니, RPS 숫자는 그 위쪽으로 띄워서 겹치지 않게 한다.
-              transform: `translate(-50%, -100%) translate(${labelX}px, ${labelY - 6}px)`,
-            }}
-          >
-            <span className="rounded border border-indigo-300 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 shadow-sm dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-              {Math.round(trafficRpsValue)}
             </span>
           </div>
         </EdgeLabelRenderer>

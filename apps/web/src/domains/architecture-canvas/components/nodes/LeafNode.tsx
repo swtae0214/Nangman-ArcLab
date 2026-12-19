@@ -9,6 +9,7 @@ import { useProblemNodeIds } from "../../problem-nodes-context";
 import { useIsReadOnly } from "../../read-only-context";
 import { useTrafficFlowArrivalInfo } from "../../traffic-flow-arrival-context";
 import { TRAFFIC_FLOW_STEP_SECONDS } from "../../traffic-path";
+import { useTrafficRpsByNodeId } from "../../traffic-rps-context";
 import type { FlowNode } from "../../types";
 import { EditableLabel } from "../EditableLabel";
 import { NodeDeleteButton } from "../NodeDeleteButton";
@@ -26,6 +27,7 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
   const hasProblem = useProblemNodeIds().has(id);
   const isReadOnly = useIsReadOnly();
   const presetsQuery = useComponentPresets();
+  const trafficRps = useTrafficRpsByNodeId().get(id);
   const showNodeCost = useShowNodeCost();
   // F5: 비용 탭(summarizeArchitectureCost)과 같은 계산 결과를 쓴다 — instanceCount 배수나
   // LOAD_BALANCER/CDN의 사용량 기반 비용까지 여기서 직접 다시 계산하면 두 화면이 어긋날 수 있다.
@@ -125,20 +127,27 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
           <span>차단 {iamBlockedCount}</span>
         </div>
       )}
-      {showNodeCost && costLine && !costLine.costFree && (
+      {(trafficRps !== undefined || (showNodeCost && costLine && !costLine.costFree)) && (
         <div
           className={`absolute left-1/2 top-full z-10 flex -translate-x-1/2 flex-col items-center gap-0.5 ${showIamBadge ? "mt-6" : "mt-1"}`}
         >
-          <div
-            title={costLine.monthlyCostUsd === undefined ? costLine.unresolvedNote : costLine.partialNote}
-            className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium shadow-sm ${
-              costLine.monthlyCostUsd !== undefined
-                ? "border-gray-300 bg-white text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
-                : "border-dashed border-gray-400 bg-white text-gray-400 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-500"
-            }`}
-          >
-            {costLine.monthlyCostUsd !== undefined ? `월 $${formatMonthlyCostUsd(costLine.monthlyCostUsd)}` : "미반영"}
-          </div>
+          {trafficRps !== undefined && (
+            <div className="rounded border border-gray-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-600 shadow-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300">
+              {Math.round(trafficRps)}
+            </div>
+          )}
+          {showNodeCost && costLine && !costLine.costFree && (
+            <div
+              title={costLine.monthlyCostUsd === undefined ? costLine.unresolvedNote : costLine.partialNote}
+              className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium shadow-sm ${
+                costLine.monthlyCostUsd !== undefined
+                  ? "border-gray-300 bg-white text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                  : "border-dashed border-gray-400 bg-white text-gray-400 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-500"
+              }`}
+            >
+              {costLine.monthlyCostUsd !== undefined ? `월 $${formatMonthlyCostUsd(costLine.monthlyCostUsd)}` : "미반영"}
+            </div>
+          )}
         </div>
       )}
     </div>
