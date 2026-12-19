@@ -147,6 +147,15 @@ export const OPT_IN_ENCRYPTION_DATA_TYPES: ComponentType[] = [
  * 기능인 IAM 데이터베이스 인증을 켠 경우뿐이다 — 그래서 DB_PRIMARY/DB_REPLICA/AURORA 등은
  * 일부러 뺐다. 여기 포함된 타입으로 가는 선만 "IAM 권한 없음"의 영향을 받는다(컴퓨트→DB 선은
  * IAM 권한과 무관하게 항상 그대로 흐른다).
+ *
+ * 18단계: "IAM이 막는 대상이 이게 다인가" 재검토 — 공식 문서 기준으로 "IAM 출입증 외에 다른
+ * 인증 수단이 전혀 없는" 서비스를 전부 다시 찾아서 9개 더 추가했다(Parameter Store/Step
+ * Functions/SES/CloudWatch/Glue/Athena/EMR/SageMaker/Bedrock/Rekognition/Comprehend).
+ * 반대로 Cognito/AppSync/IoT Core는 일부러 뺐다 — 이 셋은 IAM이 "유일한" 문이 아니라 ID/PW,
+ * API Key, 기기 인증서 같은 다른 문도 같이 있어서, 이 역할의 IAM 권한을 막아도 그 문으로는
+ * 여전히 들어갈 수 있다(= 차단 표시가 거짓이 될 수 있다). ECR/CodePipeline/CodeBuild/
+ * CloudFormation/CodeDeploy/CodeCommit/X-Ray/CloudTrail도 IAM이 유일한 문은 맞지만 배포·운영
+ * 시점에만 호출되는 도구라, 사용자 요청이 지나가는 트래픽 경로에는 나타나지 않아서 뺐다.
  */
 export const IAM_GOVERNED_TARGET_TYPES: ComponentType[] = [
   "S3",
@@ -158,4 +167,15 @@ export const IAM_GOVERNED_TARGET_TYPES: ComponentType[] = [
   "KINESIS_DATA_FIREHOSE",
   "KMS",
   "SECRETS_MANAGER",
+  "PARAMETER_STORE",
+  "STEP_FUNCTIONS",
+  "SES",
+  "CLOUDWATCH",
+  "GLUE",
+  "ATHENA",
+  "EMR",
+  "SAGEMAKER",
+  "BEDROCK",
+  "REKOGNITION",
+  "COMPREHEND",
 ];
