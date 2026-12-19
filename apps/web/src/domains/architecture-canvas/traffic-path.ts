@@ -1,4 +1,11 @@
-import { IAM_GOVERNED_TARGET_TYPES, type ArchitectureGraph, type GraphEdge } from "@nangman/shared-types";
+import {
+  buildBlockedTargetIdsByRoleId,
+  computeIamRoleIdsByComputeNodeId,
+  isIamBlockedEdge,
+  isIamGovernedEdge,
+  type ArchitectureGraph,
+  type GraphEdge,
+} from "@nangman/shared-types";
 
 type Adjacency = Map<string, Set<string>>;
 
@@ -35,52 +42,6 @@ function bfsReachable(adjacency: Adjacency, startIds: string[]): Set<string> {
 export function computeTrafficPathEdgeIds(graph: ArchitectureGraph): Set<string> {
   const { flowingEdgeIds } = computeTrafficFlowEdges(graph);
   return flowingEdgeIds;
-}
-
-/** 컴퓨트 노드 id → 이 노드와 연결된 IAM 역할 노드 id 목록. IAM 노드가 그래프에 없거나 아무 데도
- *  연결 안 돼 있으면 null(= 검사 끔)을 돌려준다(13단계와 동일한 "IAM을 신경 쓰고 있다는 신호" 가드). */
-function groupIamRoleIdsByComputeNodeId(graph: ArchitectureGraph): Map<string, string[]> | null {
-  const iamNodeIds = new Set(graph.nodes.filter((node) => node.type === "IAM").map((node) => node.id));
-  if (iamNodeIds.size === 0) return null;
-
-  const iamEdges = graph.edges.filter((edge) => iamNodeIds.has(edge.source) || iamNodeIds.has(edge.target));
-  if (iamEdges.length === 0) return null;
-
-  const byComputeNodeId = new Map<string, string[]>();
-  for (const edge of iamEdges) {
-    const iamNodeId = iamNodeIds.has(edge.source) ? edge.source : edge.target;
-    const computeNodeId = iamNodeIds.has(edge.source) ? edge.target : edge.source;
-    const list = byComputeNodeId.get(computeNodeId) ?? [];
-    list.push(iamNodeId);
-    byComputeNodeId.set(computeNodeId, list);
-  }
-  return byComputeNodeId;
-}
-
-/**
- * 15단계: 권한 판정은 역할(IAM 노드)의 data.blockedTargetIds가 유일한 출처다 — 연결선의 옛
- * iamPermissionGranted boolean은 더 이상 읽지 않는다. 컴퓨트 노드 하나에 역할이 여러 개 연결돼
- * 있으면, 그중 하나라도 그 대상을 막지 않았으면(= 역할 중 하나라도 허용) 허용으로 본다(14단계의
- * "하나라도 허용되면 막힌 게 아니다" 판정 방식을 대상 단위로 그대로 옮김). 역할이 아예 없는
- * 컴퓨트 노드는 이전과 동일하게 모든 IAM 적용 대상을 차단으로 본다.
- */
-function isIamBlockedEdge(
-  edge: GraphEdge,
-  iamRoleIdsByComputeNodeId: Map<string, string[]>,
-  blockedTargetIdsByRoleId: Map<string, Set<string>>,
-): boolean {
-  const roleIds = iamRoleIdsByComputeNodeId.get(edge.source) ?? [];
-  if (roleIds.length === 0) return true;
-  return roleIds.every((roleId) => blockedTargetIdsByRoleId.get(roleId)?.has(edge.target) ?? false);
-}
-
-function buildBlockedTargetIdsByRoleId(graph: ArchitectureGraph): Map<string, Set<string>> {
-  const map = new Map<string, Set<string>>();
-  for (const node of graph.nodes) {
-    if (node.type !== "IAM") continue;
-    map.set(node.id, new Set(node.data.blockedTargetIds ?? []));
-  }
-  return map;
 }
 
 /**
@@ -127,19 +88,14 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
     return { flowingEdgeIds: new Set(), blockedEdgeIds: new Set(), edgeHopDepthById: new Map(), nodeHopDepthById: new Map() };
   }
 
-  const iamRoleIdsByComputeNodeId = groupIamRoleIdsByComputeNodeId(graph);
+  const iamRoleIdsByComputeNodeId = computeIamRoleIdsByComputeNodeId(graph);
   const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
-
-  // 디자인 검토 피드백: IAM 권한은 S3/DynamoDB/SQS 같은 AWS API 호출만 통제한다. DB 연결은
-  // 보안 그룹·DB 계정으로 따로 통제되므로, "IAM 적용 대상"으로 가는 선만 막힌 것으로 본다.
-  const isIamGovernedEdge = (edge: GraphEdge) => {
-    const targetType = nodesById.get(edge.target)?.type;
-    return targetType !== undefined && IAM_GOVERNED_TARGET_TYPES.includes(targetType);
-  };
 
   const blockedTargetIdsByRoleId = iamRoleIdsByComputeNodeId ? buildBlockedTargetIdsByRoleId(graph) : new Map();
   const isBlocked = (edge: GraphEdge) =>
-    iamRoleIdsByComputeNodeId !== null && isIamGovernedEdge(edge) && isIamBlockedEdge(edge, iamRoleIdsByComputeNodeId, blockedTargetIdsByRoleId);
+    iamRoleIdsByComputeNodeId !== null &&
+    isIamGovernedEdge(edge, nodesById) &&
+    isIamBlockedEdge(edge, iamRoleIdsByComputeNodeId, blockedTargetIdsByRoleId);
 
   const outgoingEdgesByNodeId = new Map<string, GraphEdge[]>();
   for (const edge of graph.edges) {

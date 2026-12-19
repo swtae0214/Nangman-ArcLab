@@ -1,4 +1,4 @@
-import type { ArchitectureGraph, ComponentType } from '@nangman/shared-types';
+import { computeIamRoleInfo, getDefaultCallsPerRequest, type ArchitectureGraph, type ComponentType } from '@nangman/shared-types';
 import { buildNodesById, findAncestorTypes } from '../validation/graph.util.js';
 
 /**
@@ -14,6 +14,9 @@ export interface FailureAffectsRule {
   removeNodeTypes?: ComponentType[];
   capacityReductionRatio?: number;
   scope?: ComponentType[];
+  /** 18단계: "IAM 역할 차단" 시나리오 전용 — 타입이 아니라 CreateSimulationRunRequest.targetNodeId로
+   *  가리킨 특정 IAM 역할 노드 하나를 "모두 차단"한 것으로 가정하고 요청 실패율을 계산한다. */
+  blockIamRoleFully?: boolean;
 }
 
 export function parseAffectsRule(value: unknown): FailureAffectsRule {
@@ -23,6 +26,7 @@ export function parseAffectsRule(value: unknown): FailureAffectsRule {
     removeNodeTypes: Array.isArray(rule.removeNodeTypes) ? (rule.removeNodeTypes as ComponentType[]) : undefined,
     capacityReductionRatio: typeof rule.capacityReductionRatio === 'number' ? rule.capacityReductionRatio : undefined,
     scope: Array.isArray(rule.scope) ? (rule.scope as ComponentType[]) : undefined,
+    blockIamRoleFully: typeof rule.blockIamRoleFully === 'boolean' ? rule.blockIamRoleFully : undefined,
   };
 }
 
@@ -35,6 +39,60 @@ export function removeNodesByType(graph: ArchitectureGraph, removeNodeTypes: Com
   return {
     nodes: graph.nodes.filter((node) => remainingIds.has(node.id)),
     edges: graph.edges.filter((edge) => remainingIds.has(edge.source) && remainingIds.has(edge.target)),
+  };
+}
+
+export interface IamRoleBlockOutcome {
+  /** 이 역할이 차단되면 각 컴퓨트 노드의 요청이 얼마나(0~1) 실패하는지 — 역할이 없거나 영향받는
+   *  대상이 없으면 빈 Map. */
+  requestFailureRatioByNodeId: Map<string, number>;
+  roleLabel: string | null;
+  blockedTargetLabels: string[];
+}
+
+/**
+ * 18단계: "IAM 역할 차단" 시나리오 — targetNodeId가 가리키는 역할의 "영향받는 대상"
+ * (computeIamRoleInfo, IamInspectorSection의 "모두 차단" 버튼과 같은 범위)을 전부 차단된 것으로
+ * 가정하고, 그 역할을 쓰는 각 서버가 요청을 얼마나 실패시킬지 추정한다.
+ *
+ * 근사치임을 밝혀둔다:
+ * - 한 서버가 차단된 대상을 여러 개 호출하면(예: S3도 쓰고 SQS도 씀), 각 호출의 실패가 서로
+ *   독립 사건이라고 가정하고 합집합 공식(1 - (1-p1)(1-p2)...)으로 합친다 — 단순히 더하면 실패율이
+ *   100%를 넘어갈 수 있고, 실제로는 두 호출이 같은 요청 안에서 같이 실패해도 그 요청은 "한 번만"
+ *   실패한다.
+ * - 각 선의 callsPerRequest(요청 1건당 호출 횟수)를 "이 호출에 의존하는 요청의 비율"로 본다 —
+ *   값이 없으면 이 앱의 다른 계산(traffic-rps.ts)과 같은 기본값(getDefaultCallsPerRequest)을 쓰는데,
+ *   S3/SQS 등으로 가는 선 대부분은 기본값이 1(= 모든 요청이 이 호출에 의존)이라, 호출이 가끔만
+ *   필요하다면 연결선 상세에서 직접 더 낮은 값을 입력해야 정확해진다.
+ */
+export function computeIamRoleBlockFailureRatios(graph: ArchitectureGraph, iamNodeId: string): IamRoleBlockOutcome {
+  const iamNode = graph.nodes.find((node) => node.id === iamNodeId && node.type === 'IAM');
+  if (!iamNode) {
+    return { requestFailureRatioByNodeId: new Map(), roleLabel: null, blockedTargetLabels: [] };
+  }
+
+  const roleInfo = computeIamRoleInfo(graph, iamNodeId);
+  const nodesById = buildNodesById(graph);
+  const edgesById = new Map(graph.edges.map((edge) => [edge.id, edge]));
+
+  const requestFailureRatioByNodeId = new Map<string, number>();
+  for (const target of roleInfo.targets) {
+    for (const edgeId of target.edgeIds) {
+      const edge = edgesById.get(edgeId);
+      const sourceNode = edge ? nodesById.get(edge.source) : undefined;
+      if (!edge || !sourceNode) continue;
+
+      const rawRatio = edge.callsPerRequest ?? getDefaultCallsPerRequest(sourceNode.type, target.type);
+      const edgeRatio = Math.min(1, Math.max(0, rawRatio));
+      const existingRatio = requestFailureRatioByNodeId.get(edge.source) ?? 0;
+      requestFailureRatioByNodeId.set(edge.source, 1 - (1 - existingRatio) * (1 - edgeRatio));
+    }
+  }
+
+  return {
+    requestFailureRatioByNodeId,
+    roleLabel: iamNode.data.label,
+    blockedTargetLabels: roleInfo.targets.map((target) => target.label),
   };
 }
 

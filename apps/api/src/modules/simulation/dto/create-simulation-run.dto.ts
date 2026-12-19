@@ -22,4 +22,8 @@ export class CreateSimulationRunDto {
   @IsInt()
   @Min(1)
   observationPeriodSec!: number;
+
+  @IsOptional()
+  @IsString()
+  targetNodeId?: string;
 }

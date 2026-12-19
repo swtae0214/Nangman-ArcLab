@@ -23,6 +23,19 @@ const FAILURE_SCENARIOS = [
     defaultDurationSec: 600,
     affectsRule: { removeNodeTypes: ['DB_PRIMARY'] },
   },
+  /**
+   * 18단계: 다른 두 시나리오와 달리 "어느 노드를 차단할지"가 아키텍처마다 다르다(그래프에 IAM
+   * 역할 노드가 여러 개 있을 수 있음) — 그래서 affectsRule에는 "이 시나리오는 역할 차단형이다"라는
+   * 표시(blockIamRoleFully)만 두고, 실제로 어느 역할인지는 실행마다 CreateSimulationRunRequest.
+   * targetNodeId로 받는다.
+   */
+  {
+    code: 'IAM_ROLE_BLOCKED',
+    displayName: 'IAM 역할 차단',
+    description: '선택한 IAM 역할의 모든 권한이 장애 시간 동안 차단된다고 가정합니다. 그 역할을 쓰는 서버의 요청 중 일부가 실패합니다.',
+    defaultDurationSec: 600,
+    affectsRule: { blockIamRoleFully: true },
+  },
 ] as const;
 
 async function main(): Promise<void> {

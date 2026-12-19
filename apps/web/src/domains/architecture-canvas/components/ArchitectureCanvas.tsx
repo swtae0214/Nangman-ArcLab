@@ -1,7 +1,13 @@
 "use client";
 
 import "@xyflow/react/dist/style.css";
-import { COMPUTE_COMPONENT_TYPES, IAM_GOVERNED_TARGET_TYPES, type ArchitectureGraph, type ComponentType } from "@nangman/shared-types";
+import {
+  COMPUTE_COMPONENT_TYPES,
+  computeIamRoleInfo,
+  IAM_GOVERNED_TARGET_TYPES,
+  type ArchitectureGraph,
+  type ComponentType,
+} from "@nangman/shared-types";
 import {
   addEdge,
   Background,
@@ -940,46 +946,9 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
           }
         : {}),
       // 15단계: IAM 노드 전용 — 이 역할을 쓰는 서버 목록(참고용)과, 이 역할이 영향을 주는 대상
-      // 목록(차단 여부 편집은 여기서만 한다).
-      ...(node.type === "IAM"
-        ? (() => {
-            const attachedComputeNodeIds = edges
-              .filter((edge) => edge.source === node.id || edge.target === node.id)
-              .map((edge) => (edge.source === node.id ? edge.target : edge.source))
-              .filter((otherId) => {
-                const otherNode = nodesById.get(otherId);
-                return otherNode !== undefined && COMPUTE_COMPONENT_TYPES.includes(otherNode.type);
-              });
-            const blockedTargetIds = new Set(node.data.blockedTargetIds ?? []);
-            const targetsById = new Map<string, { nodeId: string; label: string; type: ComponentType; blocked: boolean; edgeIds: string[] }>();
-            for (const computeNodeId of attachedComputeNodeIds) {
-              for (const edge of edges) {
-                if (edge.source !== computeNodeId) continue;
-                const targetNode = nodesById.get(edge.target);
-                if (!targetNode || !IAM_GOVERNED_TARGET_TYPES.includes(targetNode.type)) continue;
-                const existing = targetsById.get(targetNode.id);
-                if (existing) existing.edgeIds.push(edge.id);
-                else
-                  targetsById.set(targetNode.id, {
-                    nodeId: targetNode.id,
-                    label: targetNode.data.label,
-                    type: targetNode.type,
-                    blocked: blockedTargetIds.has(targetNode.id),
-                    edgeIds: [edge.id],
-                  });
-              }
-            }
-            return {
-              iamRoleInfo: {
-                computeNodes: attachedComputeNodeIds.map((id) => {
-                  const otherNode = nodesById.get(id)!;
-                  return { nodeId: id, label: otherNode.data.label, type: otherNode.type };
-                }),
-                targets: Array.from(targetsById.values()),
-              },
-            };
-          })()
-        : {}),
+      // 목록(차단 여부 편집은 여기서만 한다). 18단계: 백엔드(시뮬레이션의 "IAM 역할 차단"
+      // 시나리오)도 같은 공식을 써야 해서 shared-types의 computeIamRoleInfo로 옮겼다.
+      ...(node.type === "IAM" ? { iamRoleInfo: computeIamRoleInfo(flowToGraph(nodes, edges), node.id) } : {}),
     };
   }, [selectedNodes, selectedEdges, nodes, edges, computedRpsByNodeId]);
 

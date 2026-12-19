@@ -295,4 +295,31 @@ describe('computePipeline', () => {
     const fargateMetric = result.nodeMetrics.find((metric) => metric.nodeType === 'FARGATE');
     expect(fargateMetric?.instanceCount).toBe(2);
   });
+
+  /** 18단계: "IAM 역할 차단" 시나리오 — 큐잉 능력은 그대로 두고(isSaturated 그대로), 성공
+   *  처리량만 (1 - 실패율)만큼 줄어드는지 확인한다. */
+  it('requestFailureRatioByNodeId로 지정한 노드는 포화 없이도 처리량이 실패율만큼 줄어든다', () => {
+    const result = computePipeline(
+      graph(
+        [
+          { id: 'lb1', type: 'LOAD_BALANCER', position: { x: 0, y: 0 }, data: { label: 'LB' } },
+          { id: 'ws1', type: 'WEB_SERVER', position: { x: 1, y: 0 }, data: { label: 'WS', presetCode: 'ws-preset' } },
+          { id: 'db1', type: 'DB_PRIMARY', position: { x: 2, y: 0 }, data: { label: 'DB', presetCode: 'db-preset' } },
+        ],
+        [
+          { id: 'e1', source: 'lb1', target: 'ws1' },
+          { id: 'e2', source: 'ws1', target: 'db1' },
+        ],
+      ),
+      30,
+      PRESETS,
+      { requestFailureRatioByNodeId: new Map([['ws1', 0.4]]) },
+    );
+
+    const webMetric = result.nodeMetrics.find((metric) => metric.nodeType === 'WEB_SERVER');
+    expect(webMetric?.isSaturated).toBe(false);
+    expect(webMetric?.throughputRps).toBeCloseTo(30 * 0.6, 5);
+    expect(result.throughputRps).toBeCloseTo(30 * 0.6, 5);
+    expect(result.warnings.some((warning) => warning.includes('40%'))).toBe(true);
+  });
 });

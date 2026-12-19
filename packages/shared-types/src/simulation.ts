@@ -65,6 +65,10 @@ export interface CreateSimulationRunRequest {
   failureScenarioCode?: string;
   failureDurationSec?: number;
   observationPeriodSec: number;
+  /** 18단계: failureScenarioCode가 "IAM 역할 차단"(IAM_ROLE_BLOCKED)일 때만 쓴다 — 어느 IAM
+   *  역할 노드를 차단할지 가리키는 id. 그래프에 IAM 노드가 여러 개 있을 수 있어서, 이 시나리오만
+   *  컴포넌트 타입이 아니라 특정 노드를 추가로 골라야 한다. */
+  targetNodeId?: string;
 }
 
 /** 5단계에서 설계한 노드/구간별 큐잉 계산 결과. */

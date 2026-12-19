@@ -42,6 +42,10 @@ export interface PipelineOptions {
   /** 이 노드 id들의 인스턴스 수를 capacityReductionRatio만큼 줄인다 (장애 주입 — 5단계). */
   capacityReducedNodeIds?: Set<string>;
   capacityReductionRatio?: number;
+  /** 18단계: "IAM 역할 차단" — 이 컴퓨트 노드 id의 요청 중 얼마(0~1)가 차단된 IAM 호출 때문에
+   *  실패하는지. 큐잉 능력(c·μ)이 줄어드는 게 아니라, 능력껏 처리한 요청 중 일부가 "거부"당하는
+   *  것이므로 rho/isSaturated/avgLatencyMs는 그대로 두고 throughputRps만 줄인다. */
+  requestFailureRatioByNodeId?: Map<string, number>;
 }
 
 /**
@@ -148,6 +152,9 @@ export function computePipeline(
   }
 
   const nodeMetrics: PipelineNodeMetric[] = [];
+  // 18단계: isSaturated(용량 한계)가 아니라 "IAM 역할 차단"으로 처리량이 줄어든 노드 id — 큐잉은
+  // 멀쩡해도 전체 파이프라인 처리량(computeOverallThroughput)의 병목 후보에는 넣어야 한다.
+  const iamFailureLimitedNodeIds = new Set<string>();
 
   for (const [groupKey, members] of computeGroups) {
     const representative = members[0];
@@ -162,6 +169,18 @@ export function computePipeline(
 
     const muRps = resolveMuRps(representative, presetsByCode, defaultPresetByType, warnings);
     const mmc = calculateMMc({ lambdaRps: expectedRps, muRps, instanceCount });
+
+    const requestFailureRatio = Math.max(
+      0,
+      ...members.map((member) => options.requestFailureRatioByNodeId?.get(member.id) ?? 0),
+    );
+    if (requestFailureRatio > 0) {
+      iamFailureLimitedNodeIds.add(groupKey);
+      warnings.push(
+        `"${representative.data.label}" 노드가 쓰는 IAM 역할이 차단되어, 이 노드의 요청 중 약 ${Math.round(requestFailureRatio * 100)}%가 실패한다고 가정했습니다.`,
+      );
+    }
+
     nodeMetrics.push({
       nodeId: groupKey,
       nodeType: representative.type,
@@ -171,7 +190,7 @@ export function computePipeline(
       rho: mmc.rho,
       isSaturated: mmc.isSaturated,
       avgLatencyMs: mmc.isSaturated ? null : mmc.avgLatencyMs,
-      throughputRps: mmc.throughputRps,
+      throughputRps: mmc.throughputRps * (1 - requestFailureRatio),
     });
   }
 
@@ -197,7 +216,7 @@ export function computePipeline(
 
   const anySaturated = nodeMetrics.some((metric) => metric.isSaturated);
   const endToEndLatencyMs = anySaturated ? null : nodeMetrics.reduce((sum, metric) => sum + (metric.avgLatencyMs ?? 0), 0);
-  const throughputRps = computeOverallThroughput(nodeMetrics, expectedRps);
+  const throughputRps = computeOverallThroughput(nodeMetrics, expectedRps, iamFailureLimitedNodeIds);
 
   return { nodeMetrics, endToEndLatencyMs, throughputRps, warnings };
 }
@@ -207,9 +226,17 @@ export function computePipeline(
  * 자연스럽게 작아진 구간(예: λ=15)이, 포화되지도 않았는데 "병목"으로 잘못 뽑힌다. 실제로 병목은
  * "포화된 구간"이 있을 때만 존재하고, 그때의 한계치(c·μ)가 전체 처리량을 제한한다. 아무 구간도
  * 포화되지 않았다면 들어온 요청(expectedRps)이 그대로 다 처리된다고 본다.
+ *
+ * 18단계: "IAM 역할 차단"으로 줄어든 노드(iamFailureLimitedNodeIds)도 같은 이유로 병목 후보에
+ * 넣는다 — 큐잉은 포화되지 않았어도(isSaturated=false), 그 노드에서 일부 요청이 거부당해
+ * throughputRps가 이미 줄어 있으므로 전체 파이프라인의 한계치로 봐야 한다.
  */
-function computeOverallThroughput(nodeMetrics: PipelineNodeMetric[], expectedRps: number): number {
-  const saturated = nodeMetrics.filter((metric) => metric.isSaturated);
-  if (saturated.length === 0) return expectedRps;
-  return Math.min(...saturated.map((metric) => metric.throughputRps));
+function computeOverallThroughput(
+  nodeMetrics: PipelineNodeMetric[],
+  expectedRps: number,
+  iamFailureLimitedNodeIds: Set<string>,
+): number {
+  const limiting = nodeMetrics.filter((metric) => metric.isSaturated || iamFailureLimitedNodeIds.has(metric.nodeId));
+  if (limiting.length === 0) return expectedRps;
+  return Math.min(...limiting.map((metric) => metric.throughputRps));
 }

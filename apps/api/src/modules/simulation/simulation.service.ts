@@ -17,7 +17,12 @@ import { CatalogService } from '../catalog/catalog.service.js';
 import { estimateMonthlyCostUsd } from '../catalog/cost.util.js';
 import { ValidationService } from '../validation/validation.service.js';
 import { estimateAvailabilityPercent } from './availability.util.js';
-import { findNodesUnderScope, parseAffectsRule, removeNodesByType } from './failure-scenario.util.js';
+import {
+  computeIamRoleBlockFailureRatios,
+  findNodesUnderScope,
+  parseAffectsRule,
+  removeNodesByType,
+} from './failure-scenario.util.js';
 import { computePipeline, type PipelineResult } from './pipeline.util.js';
 import { calculateMMc } from './queueing.util.js';
 import { generateSuggestions } from './suggestions.util.js';
@@ -285,9 +290,22 @@ export class SimulationService {
     const failureGraph = removeNodesByType(graph, rule.removeNodeTypes);
     const capacityReducedNodeIds = findNodesUnderScope(failureGraph, rule.scope);
 
+    let requestFailureRatioByNodeId: Map<string, number> | undefined;
+    if (rule.blockIamRoleFully) {
+      if (!request.targetNodeId) {
+        throw new BadRequestException('"IAM 역할 차단" 시나리오는 차단할 역할(targetNodeId)을 지정해야 합니다.');
+      }
+      const iamNodeExists = failureGraph.nodes.some((node) => node.id === request.targetNodeId && node.type === 'IAM');
+      if (!iamNodeExists) {
+        throw new BadRequestException(`IAM 역할 노드 "${request.targetNodeId}"을(를) 찾을 수 없습니다.`);
+      }
+      requestFailureRatioByNodeId = computeIamRoleBlockFailureRatios(failureGraph, request.targetNodeId).requestFailureRatioByNodeId;
+    }
+
     const duringFailurePipeline = computePipeline(failureGraph, request.expectedRps, presets, {
       capacityReducedNodeIds,
       capacityReductionRatio: rule.capacityReductionRatio,
+      requestFailureRatioByNodeId,
     });
 
     return { duringFailurePipeline, failureDurationSec: request.failureDurationSec ?? scenario.defaultDurationSec };
