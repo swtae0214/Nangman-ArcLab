@@ -1,4 +1,5 @@
 import { Handle, NodeResizer, Position, useReactFlow, type NodeProps } from "@xyflow/react";
+import { useEffect, useState } from "react";
 import { COMPONENT_META, LEAF_MIN_HEIGHT, LEAF_MIN_WIDTH } from "../../component-meta";
 import { useComponentPresets } from "../../hooks/useCapacityCalculator";
 import { useIamBlockedCountByNodeId } from "../../iam-blocked-context";
@@ -6,7 +7,8 @@ import { formatMonthlyCostUsd, PRESET_SELECTABLE_TYPES } from "../../node-cost";
 import { useNodeCostLine, useShowNodeCost } from "../../node-cost-context";
 import { useProblemNodeIds } from "../../problem-nodes-context";
 import { useIsReadOnly } from "../../read-only-context";
-import { useTrafficRpsByNodeId } from "../../traffic-rps-context";
+import { useTrafficFlowArrivalInfo } from "../../traffic-flow-arrival-context";
+import { TRAFFIC_FLOW_STEP_SECONDS } from "../../traffic-path";
 import type { FlowNode } from "../../types";
 import { EditableLabel } from "../EditableLabel";
 import { NodeDeleteButton } from "../NodeDeleteButton";
@@ -24,7 +26,6 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
   const hasProblem = useProblemNodeIds().has(id);
   const isReadOnly = useIsReadOnly();
   const presetsQuery = useComponentPresets();
-  const trafficRps = useTrafficRpsByNodeId().get(id);
   const showNodeCost = useShowNodeCost();
   // F5: 비용 탭(summarizeArchitectureCost)과 같은 계산 결과를 쓴다 — instanceCount 배수나
   // LOAD_BALANCER/CDN의 사용량 기반 비용까지 여기서 직접 다시 계산하면 두 화면이 어긋날 수 있다.
@@ -32,6 +33,22 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
   // 14단계: IAM 노드 전용 — "트래픽 흐름 보기"를 안 켜도, 꺼둔(저장된) 권한이 있으면 항상 보여준다.
   const iamBlockedCount = useIamBlockedCountByNodeId().get(id);
   const showIamBadge = type === "IAM" && iamBlockedCount !== undefined;
+  // 16단계: 시안 검토 피드백 — "점만 지나가고 노드는 아무 반응이 없어서 허전하다"는 지적으로,
+  // 흐름이 이 노드에 도착하는 순간 테두리가 잠깐 반짝이게 한다(LabeledEdge의 점 재생과 같은
+  // 홉 지연·재생 토큰을 쓴다).
+  const trafficFlowArrival = useTrafficFlowArrivalInfo();
+  const nodeHopDepth = trafficFlowArrival.nodeHopDepthById.get(id);
+  const [isArrivingNow, setIsArrivingNow] = useState(false);
+  useEffect(() => {
+    if (nodeHopDepth === undefined) return;
+    const delayMs = nodeHopDepth * TRAFFIC_FLOW_STEP_SECONDS * 1000;
+    const startTimer = setTimeout(() => setIsArrivingNow(true), delayMs);
+    const endTimer = setTimeout(() => setIsArrivingNow(false), delayMs + 500);
+    return () => {
+      clearTimeout(startTimer);
+      clearTimeout(endTimer);
+    };
+  }, [nodeHopDepth, trafficFlowArrival.playToken]);
 
   const handleLabelChange = (label: string) => {
     setNodes((nodes) => nodes.map((node) => (node.id === id ? { ...node, data: { ...node.data, label } } : node)));
@@ -65,9 +82,9 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
       />
       {!isReadOnly && <NodeDeleteButton nodeId={id} />}
       <div
-        className={`flex h-full w-full flex-col items-center gap-1 overflow-hidden rounded-lg border bg-white px-3 py-2 shadow-sm dark:bg-gray-800 ${
+        className={`flex h-full w-full flex-col items-center gap-1 overflow-hidden rounded-lg border bg-white px-3 py-2 shadow-sm transition-shadow duration-200 dark:bg-gray-800 ${
           hasProblem ? "border-2 border-red-500 dark:border-red-500" : "border-gray-300 dark:border-gray-600"
-        }`}
+        } ${isArrivingNow ? "ring-4 ring-green-400 ring-opacity-70" : ""}`}
       >
         <Handle type="target" position={Position.Top} />
         <Icon size={36} />
@@ -108,27 +125,20 @@ export function LeafNode({ id, type, data, selected }: NodeProps<FlowNode>) {
           <span>차단 {iamBlockedCount}</span>
         </div>
       )}
-      {(trafficRps !== undefined || (showNodeCost && costLine && !costLine.costFree)) && (
+      {showNodeCost && costLine && !costLine.costFree && (
         <div
           className={`absolute left-1/2 top-full z-10 flex -translate-x-1/2 flex-col items-center gap-0.5 ${showIamBadge ? "mt-6" : "mt-1"}`}
         >
-          {trafficRps !== undefined && (
-            <div className="rounded border border-gray-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-600 shadow-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300">
-              {Math.round(trafficRps)}
-            </div>
-          )}
-          {showNodeCost && costLine && !costLine.costFree && (
-            <div
-              title={costLine.monthlyCostUsd === undefined ? costLine.unresolvedNote : costLine.partialNote}
-              className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium shadow-sm ${
-                costLine.monthlyCostUsd !== undefined
-                  ? "border-gray-300 bg-white text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
-                  : "border-dashed border-gray-400 bg-white text-gray-400 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-500"
-              }`}
-            >
-              {costLine.monthlyCostUsd !== undefined ? `월 $${formatMonthlyCostUsd(costLine.monthlyCostUsd)}` : "미반영"}
-            </div>
-          )}
+          <div
+            title={costLine.monthlyCostUsd === undefined ? costLine.unresolvedNote : costLine.partialNote}
+            className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium shadow-sm ${
+              costLine.monthlyCostUsd !== undefined
+                ? "border-gray-300 bg-white text-gray-600 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                : "border-dashed border-gray-400 bg-white text-gray-400 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-500"
+            }`}
+          >
+            {costLine.monthlyCostUsd !== undefined ? `월 $${formatMonthlyCostUsd(costLine.monthlyCostUsd)}` : "미반영"}
+          </div>
         </div>
       )}
     </div>

@@ -161,6 +161,28 @@ describe("computeTrafficFlowEdges (IAM 권한 반영)", () => {
     expect(result.blockedEdgeIds).toEqual(new Set(["e3"]));
   });
 
+  it("16단계: edgeHopDepthById는 시작점(USER)으로부터 몇 홉째인지를 엣지별로 담는다", () => {
+    const result = computeTrafficFlowEdges(
+      graph(
+        [
+          { id: "user1", type: "USER", position: { x: 0, y: 0 }, data: { label: "User" } },
+          { id: "lb1", type: "LOAD_BALANCER", position: { x: 1, y: 0 }, data: { label: "LB" } },
+          { id: "fn1", type: "LAMBDA", position: { x: 2, y: 0 }, data: { label: "Fn" } },
+          { id: "db1", type: "DB_PRIMARY", position: { x: 3, y: 0 }, data: { label: "DB" } },
+        ],
+        [
+          { id: "e1", source: "user1", target: "lb1" },
+          { id: "e2", source: "lb1", target: "fn1" },
+          { id: "e3", source: "fn1", target: "db1" },
+        ],
+      ),
+    );
+
+    expect(result.edgeHopDepthById.get("e1")).toBe(0);
+    expect(result.edgeHopDepthById.get("e2")).toBe(1);
+    expect(result.edgeHopDepthById.get("e3")).toBe(2);
+  });
+
   it("같은 컴퓨트 노드에 역할이 2개 연결돼 있으면, 그중 하나라도 그 대상을 막지 않으면 허용으로 본다", () => {
     const result = computeTrafficFlowEdges(
       graph(

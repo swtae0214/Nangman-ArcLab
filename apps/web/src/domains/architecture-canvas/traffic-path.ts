@@ -97,11 +97,23 @@ export function computeIamBlockedCountByNodeId(graph: ArchitectureGraph): Map<st
   return counts;
 }
 
+/** 16단계: "흐름 보기" 애니메이션 한 홉(hop)이 지나가는 데 걸리는 시간 — 재생 속도와 다음 홉까지의
+ *  지연(hop 깊이 × 이 값)을 동시에 결정한다. LabeledEdge(점 이동)와 ArchitectureEditor(자동 반복
+ *  타이머 길이 계산)가 같은 값을 써야 해서 여기서 export한다. */
+export const TRAFFIC_FLOW_STEP_SECONDS = 1.1;
+
 export interface TrafficFlowEdges {
   /** 정상적으로 흐르는 선 — 초록 애니메이션으로 강조한다. */
   flowingEdgeIds: Set<string>;
   /** IAM 권한이 없어서 실제로는 못 지나가는 선 — 빨간 점선+✕로 표시하고, 그 지점에서 흐름이 멈춘다. */
   blockedEdgeIds: Set<string>;
+  /** 16단계: 각 flowingEdgeIds 엣지가 시작점(USER 등)으로부터 몇 홉째인지 — "모든 선이 동시에
+   *  각자 끊임없이 움직여서 정신없다"는 피드백으로, 점이 전체 경로를 홉 순서대로 한 번에 훑고
+   *  지나가게 바꾸면서 각 엣지가 몇 번째에 움직여야 하는지 알려주는 지연 배수로 쓴다. */
+  edgeHopDepthById: Map<string, number>;
+  /** 16단계: flowingEdgeIds가 지나가는 노드들이 시작점으로부터 몇 홉째인지 — 노드 테두리가
+   *  "흐름이 도착한 순간" 잠깐 반짝이는 연출(LeafNode)에 쓴다. */
+  nodeHopDepthById: Map<string, number>;
 }
 
 export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEdges {
@@ -111,7 +123,9 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
     .filter((node) => node.type === "DB_PRIMARY" || node.type === "DB_REPLICA")
     .map((node) => node.id);
 
-  if (seedIds.length === 0 || dbIds.length === 0) return { flowingEdgeIds: new Set(), blockedEdgeIds: new Set() };
+  if (seedIds.length === 0 || dbIds.length === 0) {
+    return { flowingEdgeIds: new Set(), blockedEdgeIds: new Set(), edgeHopDepthById: new Map(), nodeHopDepthById: new Map() };
+  }
 
   const iamRoleIdsByComputeNodeId = groupIamRoleIdsByComputeNodeId(graph);
   const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
@@ -137,14 +151,17 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
   // 막힌 "IAM 적용 대상"으로 가는 선만 따라가지 않는다 — 그 외(DB 등)로 가는 선은 그대로 따라가서,
   // DB 경로까지 통째로 막힌 것처럼 보이지 않게 한다.
   const reachableFromSeed = new Set(seedIds);
+  const depthByNodeId = new Map<string, number>(seedIds.map((id) => [id, 0]));
   const queue = [...seedIds];
   while (queue.length > 0) {
     const current = queue.shift();
     if (current === undefined) break;
+    const currentDepth = depthByNodeId.get(current) ?? 0;
     for (const edge of outgoingEdgesByNodeId.get(current) ?? []) {
       if (isBlocked(edge)) continue;
       if (!reachableFromSeed.has(edge.target)) {
         reachableFromSeed.add(edge.target);
+        depthByNodeId.set(edge.target, currentDepth + 1);
         queue.push(edge.target);
       }
     }
@@ -161,5 +178,16 @@ export function computeTrafficFlowEdges(graph: ArchitectureGraph): TrafficFlowEd
     graph.edges.filter((edge) => reachableFromSeed.has(edge.source) && isBlocked(edge)).map((edge) => edge.id),
   );
 
-  return { flowingEdgeIds, blockedEdgeIds };
+  const edgeHopDepthById = new Map<string, number>();
+  for (const edge of graph.edges) {
+    if (!flowingEdgeIds.has(edge.id)) continue;
+    edgeHopDepthById.set(edge.id, depthByNodeId.get(edge.source) ?? 0);
+  }
+
+  const nodeHopDepthById = new Map<string, number>();
+  for (const nodeId of onPathNodeIds) {
+    nodeHopDepthById.set(nodeId, depthByNodeId.get(nodeId) ?? 0);
+  }
+
+  return { flowingEdgeIds, blockedEdgeIds, edgeHopDepthById, nodeHopDepthById };
 }

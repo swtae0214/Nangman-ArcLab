@@ -52,9 +52,9 @@ import { NodeCostLineProvider, NodeCostProvider } from "../node-cost-context";
 import { IamBlockedCountProvider } from "../iam-blocked-context";
 import { ProblemNodesProvider } from "../problem-nodes-context";
 import { ReadOnlyProvider } from "../read-only-context";
+import { TrafficFlowArrivalProvider } from "../traffic-flow-arrival-context";
 import { computeIamBlockedCountByNodeId } from "../traffic-path";
 import { computeNodeRps, getDefaultCallsPerRequest, inferEdgeKind } from "../traffic-rps";
-import { TrafficRpsProvider } from "../traffic-rps-context";
 import { flowToGraph, graphToFlow, type FlowEdge, type FlowNode, type SelectedElementInfo } from "../types";
 import { CanvasToolbar, type CanvasInteractionMode } from "./CanvasToolbar";
 import { COMPONENT_DRAG_DATA_FORMAT } from "./ComponentPalette";
@@ -81,9 +81,21 @@ interface ArchitectureCanvasProps {
   highlightedEdgeIds?: ReadonlySet<string>;
   /** 14단계: IAM 권한이 없어서 실제로는 못 지나가는 엣지 id들 — 빨간 점선+✕로 표시한다. */
   blockedEdgeIds?: ReadonlySet<string>;
+  /** 16단계: highlightedEdgeIds 중 trafficPathEdgeIds(USER→...→DB 경로)에 속한 엣지가 시작점으로부터
+   *  몇 홉째인지 — LabeledEdge가 점을 그 순서대로 지연시켜 "한 번에 훑고 지나가는" 연출을 하게 한다.
+   *  여기 없는(= IAM 선택 강조 등 경로 밖) 엣지는 지연 0으로 취급한다. */
+  edgeHopDepthById?: ReadonlyMap<string, number>;
+  /** 16단계: edgeHopDepthById와 같지만 노드 단위 — 점이 도착한 노드 테두리를 잠깐 반짝이는 데 쓴다. */
+  nodeHopDepthById?: ReadonlyMap<string, number>;
+  /** 16단계: 이 값이 바뀔 때마다 트래픽 흐름 점 애니메이션을 처음부터 다시 재생한다(토글 켜질 때,
+   *  또는 "자동 반복"이 켜져 있을 때 한 바퀴 끝나고 다시). */
+  trafficFlowPlayToken?: number;
   /** "트래픽 흐름 보기" 토글 스위치를 캔버스 좌상단에 띄울 때 쓴다 — 상태 자체는 부모(ArchitectureEditor)가 들고 있는다. */
   showTrafficFlow?: boolean;
   onToggleTrafficFlow?: () => void;
+  /** 16단계: "트래픽 흐름 보기"가 켜져 있는 동안, 한 바퀴 재생이 끝나면 자동으로 다시 재생할지. */
+  showTrafficFlowAutoRepeat?: boolean;
+  onToggleTrafficFlowAutoRepeat?: () => void;
   /** "트래픽(RPS) 표시" 토글 — USER 노드의 평균 RPS가 전파된 값을 각 노드 아래에 띄운다. */
   showTrafficRps?: boolean;
   onToggleTrafficRps?: () => void;
@@ -157,7 +169,7 @@ export interface ArchitectureCanvasHandle {
 }
 
 const EMPTY_PROBLEM_NODE_IDS: ReadonlySet<string> = new Set();
-const EMPTY_RPS_BY_NODE_ID: ReadonlyMap<string, number> = new Map();
+const EMPTY_NODE_HOP_DEPTH: ReadonlyMap<string, number> = new Map();
 
 /** 물리적 그룹(parentId 소속을 바꾸는 진짜 컨테이너) — 선택한 노드들을 그 안으로 옮긴다. */
 const GROUPABLE_TYPES: { type: ComponentType; label: string }[] = [
@@ -224,8 +236,13 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
     colorMode = "light",
     highlightedEdgeIds,
     blockedEdgeIds,
+    edgeHopDepthById,
+    nodeHopDepthById,
+    trafficFlowPlayToken,
     showTrafficFlow,
     onToggleTrafficFlow,
+    showTrafficFlowAutoRepeat,
+    onToggleTrafficFlowAutoRepeat,
     showTrafficRps,
     onToggleTrafficRps,
     showNodeCost,
@@ -239,13 +256,44 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
 
-  // F4: CDN/LOAD_BALANCER의 사용량 기반 비용도 RPS가 있어야 계산되기 때문에, "트래픽(RPS) 표시"
-  // 토글과 무관하게 항상 계산해 둔다. 캔버스 위 라벨 표시만 토글로 켜고 끈다(showTrafficRps가 꺼져
-  // 있으면 LeafNode에는 빈 Map을 내려줘서 아무것도 안 그리게 한다).
+  // F4: CDN/LOAD_BALANCER의 사용량 기반 비용도 RPS가 있어야 계산되기 때문에, "트래픽" 토글과
+  // 무관하게 항상 계산해 둔다. 캔버스 위 숫자 표시만 체크박스로 켜고 끈다.
   const computedRpsByNodeId = useMemo(() => computeNodeRps(flowToGraph(nodes, edges)).rpsByNodeId, [nodes, edges]);
-  const rpsByNodeId = showTrafficRps ? computedRpsByNodeId : EMPTY_RPS_BY_NODE_ID;
-  // B10: "표시" 메뉴가 "꺼져 있지만 보여줄 게 있어요" 안내를 띄울 때 쓴다.
-  const hasRpsToShow = useMemo(() => [...computedRpsByNodeId.values()].some((rps) => rps > 0), [computedRpsByNodeId]);
+  // 17단계: "선 위에 숫자 표시" 체크박스 — 각 선(엣지)이 실제로 나르는 RPS(상류 RPS × 분배 비율
+  // 또는 호출 배수)를 전부 미리 계산해 둔다. SelectionDetailPanel의 같은 계산(resultRps)과 결과가
+  // 같아야 해서 공식도 동일하게 맞췄다 — 다만 그쪽은 "선택된 노드의 이웃 선"만 계산하고 여기는
+  // "그래프의 모든 선"을 계산해야 해서(선 위 숫자 표시는 전체 경로에 다 붙으므로) 별도로 둔다.
+  const edgeRpsById = useMemo(() => {
+    const graphSnapshot = flowToGraph(nodes, edges);
+    const graphNodesById = new Map(graphSnapshot.nodes.map((n) => [n.id, n]));
+    const graphEdgesBySourceId = new Map<string, (typeof graphSnapshot.edges)[number][]>();
+    for (const graphEdge of graphSnapshot.edges) {
+      const list = graphEdgesBySourceId.get(graphEdge.source) ?? [];
+      list.push(graphEdge);
+      graphEdgesBySourceId.set(graphEdge.source, list);
+    }
+    const result = new Map<string, number>();
+    for (const graphEdge of graphSnapshot.edges) {
+      const kind = inferEdgeKind(graphEdge, graphNodesById, graphEdgesBySourceId);
+      if (kind === "replication") continue;
+      const sourceRps = computedRpsByNodeId.get(graphEdge.source);
+      if (sourceRps === undefined) continue;
+      if (kind === "distribution") {
+        const targetType = graphNodesById.get(graphEdge.target)?.type;
+        const siblings = (graphEdgesBySourceId.get(graphEdge.source) ?? []).filter(
+          (candidate) => graphNodesById.get(candidate.target)?.type === targetType,
+        );
+        const totalWeight = siblings.reduce((sum, sibling) => sum + (sibling.distributionWeight ?? 1), 0) || 1;
+        result.set(graphEdge.id, sourceRps * ((graphEdge.distributionWeight ?? 1) / totalWeight));
+      } else {
+        const sourceType = graphNodesById.get(graphEdge.source)?.type;
+        const targetType = graphNodesById.get(graphEdge.target)?.type;
+        const defaultCallsPerRequest = sourceType && targetType ? getDefaultCallsPerRequest(sourceType, targetType) : 1;
+        result.set(graphEdge.id, sourceRps * (graphEdge.callsPerRequest ?? defaultCallsPerRequest));
+      }
+    }
+    return result;
+  }, [nodes, edges, computedRpsByNodeId]);
 
   // 14단계: IAM 노드 위 "▲ 차단 N" 배지 — "트래픽 흐름 보기" 토글과 무관하게 항상 보여줘서,
   // 마스터 스위치로 꺼둔(저장되는) 상태를 사용자가 패널을 안 열어도 계속 알 수 있게 한다.
@@ -261,8 +309,6 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
   // F5: 캔버스 노드 라벨("$30"/점선 "미반영")이 비용 탭과 같은 계산 결과를 쓰도록, 한 번 계산한
   // costSummary.lines를 노드 id로 바로 찾아볼 수 있게 맵으로만 바꿔서 내려준다.
   const costLinesByNodeId = useMemo(() => new Map(costSummary.lines.map((line) => [line.nodeId, line])), [costSummary]);
-  // B10: "표시" 메뉴의 "반영된 비용이 있어요" 안내용.
-  const hasCostToShow = costSummary.resolvedCount > 0;
   const lastReportedCostSignatureRef = useRef<string | null>(null);
   useEffect(() => {
     const signature = JSON.stringify(costSummary);
@@ -289,15 +335,28 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
       if (highlightedEdgeIds?.has(edge.id)) {
         return {
           ...edge,
-          style: { ...edge.style, stroke: "#16a34a", strokeWidth: 2.5 },
+          // 16단계: 실제 색(옅은 초록→짙은 초록 전환)은 LabeledEdge가 isEdgeLit으로 직접 결정한다
+          // — 여기서는 두께만 정해주고, isTrafficFlow 신호와 홉 지연·재생 토큰만 넘겨준다.
+          style: { ...edge.style, strokeWidth: 2.5 },
           // 12단계: "선이 한번에 다 밝아지기만 하면 실제 트래픽이 어디까지 갔는지 체감이 안 된다"는
           // 피드백 — 점선 일괄 애니메이션 대신 LabeledEdge가 선을 따라 움직이는 점(패킷)을 그리게 한다.
-          data: { ...edge.data, isTrafficFlow: true },
+          // 16단계: "모든 선의 점이 각자 끊임없이 움직여서 정신없다"는 피드백 — 홉 깊이만큼 지연을
+          // 줘서 경로를 순서대로 한 번 훑고 멈추게 하고, 재생 트리거(trafficFlowPlayToken)가 바뀔
+          // 때만 처음부터 다시 재생한다.
+          data: {
+            ...edge.data,
+            isTrafficFlow: true,
+            trafficFlowHopDepth: edgeHopDepthById?.get(edge.id) ?? 0,
+            trafficFlowPlayToken: trafficFlowPlayToken ?? 0,
+            // 17단계: "선 위에 숫자 표시" 체크박스 — "트래픽"이 켜져 있는 경로 위에만 값을 얹는다
+            // (체크박스가 "트래픽" 토글 아래 하위 옵션이라, 상위가 꺼져 있으면 체크박스도 못 켠다).
+            trafficRpsValue: showTrafficRps ? edgeRpsById.get(edge.id) : undefined,
+          },
         };
       }
       return edge;
     });
-  }, [edges, highlightedEdgeIds, blockedEdgeIds]);
+  }, [edges, highlightedEdgeIds, blockedEdgeIds, edgeHopDepthById, trafficFlowPlayToken, showTrafficRps, edgeRpsById]);
   const { screenToFlowPosition, deleteElements, fitView, zoomIn, zoomOut } = useReactFlow<FlowNode>();
   // 13단계: 캔버스 좌하단 도구모음 — 선택/손 도구 전환과 잠금 상태. 줌 배율은 react-flow 내부
   // zustand 스토어에서 직접 읽어와야(useStore) 버튼을 눌렀을 때 화면에 바로 반영된다.
@@ -1220,10 +1279,15 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
     return nodes.map((node) => ({ ...node, zIndex: computeZIndex(node, nodesById) }));
   }, [nodes]);
 
+  const trafficFlowArrivalInfo = useMemo(
+    () => ({ nodeHopDepthById: nodeHopDepthById ?? EMPTY_NODE_HOP_DEPTH, playToken: trafficFlowPlayToken ?? 0 }),
+    [nodeHopDepthById, trafficFlowPlayToken],
+  );
+
   return (
     <ProblemNodesProvider value={problemNodeIds ?? EMPTY_PROBLEM_NODE_IDS}>
       <ReadOnlyProvider value={readOnly}>
-        <TrafficRpsProvider value={rpsByNodeId}>
+        <TrafficFlowArrivalProvider value={trafficFlowArrivalInfo}>
         <IamBlockedCountProvider value={iamBlockedCountByNodeId}>
         <NodeCostProvider value={showNodeCost ?? false}>
         <NodeCostLineProvider value={costLinesByNodeId}>
@@ -1241,12 +1305,12 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
               <DisplayMenu
                 showTrafficFlow={showTrafficFlow ?? false}
                 onToggleTrafficFlow={onToggleTrafficFlow}
+                showTrafficFlowAutoRepeat={showTrafficFlowAutoRepeat ?? false}
+                onToggleTrafficFlowAutoRepeat={onToggleTrafficFlowAutoRepeat}
                 showTrafficRps={showTrafficRps ?? false}
                 onToggleTrafficRps={onToggleTrafficRps}
-                hasRpsToShow={hasRpsToShow}
                 showNodeCost={showNodeCost ?? false}
                 onToggleNodeCost={onToggleNodeCost}
-                hasCostToShow={hasCostToShow}
               />
             )}
             <ReactFlow
@@ -1317,7 +1381,7 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
         </NodeCostLineProvider>
         </NodeCostProvider>
         </IamBlockedCountProvider>
-        </TrafficRpsProvider>
+        </TrafficFlowArrivalProvider>
       </ReadOnlyProvider>
     </ProblemNodesProvider>
   );

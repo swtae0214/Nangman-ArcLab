@@ -11,7 +11,7 @@ import { useResizableWidth } from "../hooks/useResizableWidth";
 import { useValidation } from "../hooks/useValidation";
 import { useRunSimulation } from "../hooks/useSimulation";
 import { formatMonthlyCostUsd, type ArchitectureCostSummary } from "../node-cost";
-import { computeTrafficFlowEdges } from "../traffic-path";
+import { computeTrafficFlowEdges, TRAFFIC_FLOW_STEP_SECONDS } from "../traffic-path";
 import { SEVERITY_ICON, SEVERITY_LABEL, SEVERITY_PILL_STYLE, summarizeValidationResults } from "../validation-style";
 import type { SelectedElementInfo } from "../types";
 import { ArchitectureCanvas, type ArchitectureCanvasHandle } from "./ArchitectureCanvas";
@@ -28,6 +28,9 @@ import { ValidationResultList } from "./ValidationResultList";
 
 const EMPTY_GRAPH: ArchitectureGraph = { nodes: [], edges: [] };
 const EMPTY_EDGE_IDS: ReadonlySet<string> = new Set();
+const EMPTY_EDGE_HOP_DEPTH: ReadonlyMap<string, number> = new Map();
+/** 16단계: "자동 반복" 시, 한 바퀴가 끝나고 다음 바퀴가 시작되기 전까지 화면이 완전히 멈춰 있는 시간. */
+const TRAFFIC_FLOW_REPLAY_GAP_MS = 500;
 
 const RIGHT_PANEL_DEFAULT_WIDTH = 320;
 const RIGHT_PANEL_MIN_WIDTH = 240;
@@ -164,6 +167,12 @@ export function ArchitectureEditor({ id }: { id: string }) {
   const [liveGraph, setLiveGraph] = useState<ArchitectureGraph>(EMPTY_GRAPH);
   // 12단계: 트래픽 흐름 보기 — USER부터 DB까지 실제로 이어지는 구간의 엣지만 애니메이션으로 강조한다.
   const [showTrafficFlow, setShowTrafficFlow] = useState(false);
+  // 16단계: "모든 선의 점이 각자 끊임없이 움직여서 정신없다"는 피드백 — 토글을 켤 때 한 번만
+  // 순서대로 훑고 멈추게 바꾸되, 계속 보고 싶으면 켤 수 있는 "자동 반복" 옵션을 따로 둔다.
+  const [showTrafficFlowAutoRepeat, setShowTrafficFlowAutoRepeat] = useState(false);
+  // 애니메이션을 처음부터 다시 재생시키는 트리거 — 이 값이 바뀔 때마다 LabeledEdge의 점 애니메이션이
+  // key가 바뀌어 다시 마운트되면서 처음부터(=각 엣지 홉 지연부터) 다시 흐른다.
+  const [trafficFlowPlayToken, setTrafficFlowPlayToken] = useState(0);
   // 13단계: 트래픽(RPS) 표시 — USER의 평균 RPS가 분배·호출선을 타고 전파된 값을 노드마다 보여준다.
   const [showTrafficRps, setShowTrafficRps] = useState(false);
   // F1: 비용 보기 — 캔버스 위 라벨 표시 여부 토글. 헤더 배지·"예상 비용" 탭은 이 토글과 무관하게
@@ -199,6 +208,30 @@ export function ArchitectureEditor({ id }: { id: string }) {
       iamSelectionEdgeIds.blocked.size > 0 ? new Set([...trafficFlowBlockedEdgeIds, ...iamSelectionEdgeIds.blocked]) : trafficFlowBlockedEdgeIds,
     [trafficFlowBlockedEdgeIds, iamSelectionEdgeIds],
   );
+  const edgeHopDepthById = trafficFlowEdges?.edgeHopDepthById ?? EMPTY_EDGE_HOP_DEPTH;
+  const nodeHopDepthById = trafficFlowEdges?.nodeHopDepthById ?? EMPTY_EDGE_HOP_DEPTH;
+  const maxTrafficFlowHopDepth = useMemo(() => {
+    if (edgeHopDepthById.size === 0) return 0;
+    return Math.max(...edgeHopDepthById.values());
+  }, [edgeHopDepthById]);
+  // 16단계: 토글을 끄려 있다가 켤 때만 한 번 재생을 트리거한다(그래프를 편집하는 중에는 다시
+  // 재생하지 않아야 "정신없다"는 피드백이 또 재발하지 않는다).
+  const wasTrafficFlowShownRef = useRef(false);
+  useEffect(() => {
+    if (showTrafficFlow && !wasTrafficFlowShownRef.current) {
+      setTrafficFlowPlayToken((token) => token + 1);
+    }
+    wasTrafficFlowShownRef.current = showTrafficFlow;
+  }, [showTrafficFlow]);
+  // 16단계: "자동 반복"이 켜져 있으면, 한 바퀴(모든 홉 + 마지막 점이 사라지는 시간)가 끝난 뒤
+  // 다음 재생을 예약한다. 토글을 끄거나 자동 반복을 끄면 예약된 다음 재생만 취소되고, 이미
+  // 재생 중인 바퀴는 자연스럽게 끝까지 흐른다.
+  useEffect(() => {
+    if (!showTrafficFlow || !showTrafficFlowAutoRepeat) return;
+    const cycleDurationMs = (maxTrafficFlowHopDepth + 1) * TRAFFIC_FLOW_STEP_SECONDS * 1000 + 300 + TRAFFIC_FLOW_REPLAY_GAP_MS;
+    const timer = setTimeout(() => setTrafficFlowPlayToken((token) => token + 1), cycleDurationMs);
+    return () => clearTimeout(timer);
+  }, [showTrafficFlow, showTrafficFlowAutoRepeat, maxTrafficFlowHopDepth, trafficFlowPlayToken]);
   // F8(A3): 트래픽 입력(RPS)은 사용자(USER) 노드에만 있는 단일 출처라, 시뮬레이션 탭은 이 값을
   // 읽기 전용으로 받아쓰고 "사용자 노드에서 수정" 링크만 제공한다(자체 RPS 입력 필드 없음).
   const entryUserNode = useMemo(() => liveGraph.nodes.find((node) => node.type === "USER"), [liveGraph.nodes]);
@@ -445,8 +478,13 @@ export function ArchitectureEditor({ id }: { id: string }) {
             colorMode={theme}
             highlightedEdgeIds={highlightedEdgeIds}
             blockedEdgeIds={blockedEdgeIds}
+            edgeHopDepthById={edgeHopDepthById}
+            nodeHopDepthById={nodeHopDepthById}
+            trafficFlowPlayToken={trafficFlowPlayToken}
             showTrafficFlow={showTrafficFlow}
             onToggleTrafficFlow={() => setShowTrafficFlow((prev) => !prev)}
+            showTrafficFlowAutoRepeat={showTrafficFlowAutoRepeat}
+            onToggleTrafficFlowAutoRepeat={() => setShowTrafficFlowAutoRepeat((prev) => !prev)}
             showTrafficRps={showTrafficRps}
             onToggleTrafficRps={() => setShowTrafficRps((prev) => !prev)}
             showNodeCost={showNodeCost}
