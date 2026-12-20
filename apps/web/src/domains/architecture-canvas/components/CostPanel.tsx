@@ -125,23 +125,151 @@ function CostFreeGroup({ lines }: { lines: NodeCostLine[] }) {
   );
 }
 
-function ResolvedRow({
-  line,
+/** M3: partialNote/excludedItemsNote 문구를 "행동 필요"/"한계·가정"/"무료 제공량" 세 종류로 가른다 — 문구 자체는 바꾸지 않는다. */
+type NoteKind = "action" | "limit" | "free-tier";
+
+/**
+ * partialNote는 " · "로 사실을 이어 붙인 문구다(예: "트래픽 연결 없음: 처리량 0 · 프리티어(...) 반영됨").
+ * 각 조각을 앞머리/포함된 단어로 분류한다 — "트래픽 연결 없음"으로 시작하면 사용자가 트래픽을 연결하면
+ * 값이 바뀌는 "행동 필요"고, "프리티어"/"무료 제공량"이 들어 있으면 "무료 제공량", 나머지(LCU 미반영,
+ * Provisioned Concurrency 안내 등)는 "한계·가정"이다.
+ */
+function classifyPartialSegment(segment: string): NoteKind {
+  if (segment.startsWith("트래픽 연결 없음")) return "action";
+  if (segment.includes("프리티어") || segment.includes("무료 제공량")) return "free-tier";
+  return "limit";
+}
+
+function splitPartialNote(note: string): { kind: NoteKind; text: string }[] {
+  return note
+    .split(" · ")
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0)
+    .map((text) => ({ kind: classifyPartialSegment(text), text }));
+}
+
+/** excludedItemsNote는 전부 "한계·가정" 분류다 — "(가정)"으로 끝나는 조각만 "가정", 나머지는 "미반영"이다. */
+function splitLimitationNote(note: string): { assumptions: string[]; limitations: string[] } {
+  const segments = note
+    .split(" · ")
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+  return {
+    assumptions: segments.filter((segment) => segment.includes("(가정)")),
+    limitations: segments.filter((segment) => !segment.includes("(가정)")),
+  };
+}
+
+/**
+ * M3: 같은 서비스 타입 + 같은 사양(프리셋, 또는 Fargate/App Runner처럼 사양을 직접 고르는 타입은
+ * vCPU·메모리 단가 조합)인 라인을 한 행으로 묶기 위한 키. 사양 정보가 없는 사용량 기반 타입(NAT,
+ * WAF, Lambda 등)은 타입만으로 묶는다 — "인스턴스 사양"이라는 개념 자체가 없어서다.
+ */
+function componentSpecSignature(line: NodeCostLine): string {
+  if (!line.components) return line.nodeId;
+  return line.components.map((component) => `${component.label}:${component.unitCostUsd.toFixed(8)}`).join(",");
+}
+
+function lineGroupKey(line: NodeCostLine): string {
+  if (line.presetDisplayName) return `${line.type}::preset::${line.presetDisplayName}`;
+  if (line.type === "FARGATE" || line.type === "APP_RUNNER") {
+    return `${line.type}::spec::${componentSpecSignature(line)}`;
+  }
+  return `${line.type}::no-spec`;
+}
+
+interface CostLineGroup {
+  key: string;
+  members: NodeCostLine[];
+  totalMonthlyCostUsd: number;
+  hasActionNote: boolean;
+}
+
+function buildCostLineGroups(lines: NodeCostLine[]): CostLineGroup[] {
+  const byKey = new Map<string, NodeCostLine[]>();
+  for (const line of lines) {
+    const key = lineGroupKey(line);
+    const members = byKey.get(key) ?? [];
+    members.push(line);
+    byKey.set(key, members);
+  }
+  return Array.from(byKey.entries()).map(([key, members]) => ({
+    key,
+    members,
+    totalMonthlyCostUsd: members.reduce((sum, member) => sum + (member.monthlyCostUsd ?? 0), 0),
+    hasActionNote: members.some(
+      (member) => member.partialNote !== undefined && splitPartialNote(member.partialNote).some((segment) => segment.kind === "action"),
+    ),
+  }));
+}
+
+/** 행동 필요 메모가 있는 묶음을 맨 위로, 그 안·나머지 각각은 비용이 큰 순으로 정렬한다. */
+function sortCostLineGroups(groups: CostLineGroup[]): CostLineGroup[] {
+  const byCostDesc = (a: CostLineGroup, b: CostLineGroup) => b.totalMonthlyCostUsd - a.totalMonthlyCostUsd;
+  const actionGroups = groups.filter((group) => group.hasActionNote).sort(byCostDesc);
+  const restGroups = groups.filter((group) => !group.hasActionNote).sort(byCostDesc);
+  return [...actionGroups, ...restGroups];
+}
+
+const RESOLVED_VISIBLE_MIN = 5;
+
+function groupDisplayLabel(group: CostLineGroup): string {
+  const representative = group.members[0];
+  return group.members.length > 1 ? `${COMPONENT_META[representative.type].label} ×${group.members.length}` : representative.label;
+}
+
+function GroupedResolvedRow({
+  group,
+  isGroupExpanded,
+  onToggleGroupExpanded,
+  isNoteOpen,
+  onToggleNote,
   onToggleAlbPartialCost,
 }: {
-  line: NodeCostLine;
+  group: CostLineGroup;
+  isGroupExpanded: boolean;
+  onToggleGroupExpanded: () => void;
+  isNoteOpen: boolean;
+  onToggleNote: () => void;
   onToggleAlbPartialCost: (nodeId: string, next: boolean) => void;
 }) {
+  const representative = group.members[0];
+  const isGrouped = group.members.length > 1;
+  const title = groupDisplayLabel(group);
+  const subtitle =
+    representative.presetDisplayName ?? (isGrouped ? group.members.map((member) => member.label).join(" · ") : COMPONENT_META[representative.type].label);
+
+  const actionTexts = Array.from(
+    new Set(
+      group.members.flatMap((member) =>
+        member.partialNote ? splitPartialNote(member.partialNote).filter((segment) => segment.kind === "action").map((segment) => segment.text) : [],
+      ),
+    ),
+  );
+
+  const representativePartialSegments = representative.partialNote ? splitPartialNote(representative.partialNote) : [];
+  const limitPartialTexts = representativePartialSegments.filter((segment) => segment.kind === "limit").map((segment) => segment.text);
+  const freeTierTexts = representativePartialSegments.filter((segment) => segment.kind === "free-tier").map((segment) => segment.text);
+  const excludedSplit = representative.excludedItemsNote ? splitLimitationNote(representative.excludedItemsNote) : null;
+
+  const limitationTexts = [...(excludedSplit?.limitations ?? []), ...limitPartialTexts];
+  const assumptionTexts = excludedSplit?.assumptions ?? [];
+  const hasLimitMemo = limitationTexts.length > 0 || assumptionTexts.length > 0;
+  const hasFreeTierMemo = freeTierTexts.length > 0;
+  const memoCount = (hasLimitMemo ? 1 : 0) + (hasFreeTierMemo ? 1 : 0);
+
+  const albFallbackMembers = group.members.filter((member) => member.albIsPartialCostFallback);
+
   return (
     <li className="flex flex-col gap-1 rounded border border-gray-200 px-2.5 py-1.5 text-xs dark:border-gray-700">
       <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 break-words font-medium text-gray-800 dark:text-gray-100">{line.label}</p>
+        <p className="min-w-0 break-words font-medium text-gray-800 dark:text-gray-100">{title}</p>
         <span className="flex shrink-0 items-center gap-1.5">
-          <span className="font-medium text-gray-700 dark:text-gray-200">월 ${formatMonthlyCostUsd(line.monthlyCostUsd!)}</span>
-          {line.albIsPartialCostFallback && (
+          <span className="font-medium text-gray-700 dark:text-gray-200">월 ${formatMonthlyCostUsd(group.totalMonthlyCostUsd)}</span>
+          {albFallbackMembers.length > 0 && (
             <button
               type="button"
-              onClick={() => onToggleAlbPartialCost(line.nodeId, false)}
+              onClick={() => albFallbackMembers.forEach((member) => onToggleAlbPartialCost(member.nodeId, false))}
               className="whitespace-nowrap rounded border border-gray-300 px-1.5 py-0.5 text-[10px] text-gray-500 hover:border-blue-400 hover:text-blue-600 dark:border-gray-600 dark:text-gray-400 dark:hover:border-blue-400 dark:hover:text-blue-400"
             >
               끄기
@@ -149,9 +277,69 @@ function ResolvedRow({
           )}
         </span>
       </div>
-      <p className="text-[11px] text-gray-400 dark:text-gray-400">{line.presetDisplayName ?? COMPONENT_META[line.type].label}</p>
-      {line.isPartial && line.partialNote && <CostBadge>{line.partialNote}</CostBadge>}
-      {line.excludedItemsNote && <CostBadge>{line.excludedItemsNote}</CostBadge>}
+
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-[11px] text-gray-400 dark:text-gray-400">{subtitle}</p>
+        <span className="flex shrink-0 items-center gap-2">
+          {memoCount > 0 && (
+            <button
+              type="button"
+              aria-expanded={isNoteOpen}
+              onClick={onToggleNote}
+              className="flex items-center gap-0.5 whitespace-nowrap text-[11px] text-blue-600 hover:underline dark:text-blue-400"
+            >
+              <InfoDotIcon />
+              <span>메모 {memoCount}</span>
+              <span aria-hidden="true">{isNoteOpen ? "▲" : "▾"}</span>
+            </button>
+          )}
+          {isGrouped && (
+            <button
+              type="button"
+              aria-expanded={isGroupExpanded}
+              onClick={onToggleGroupExpanded}
+              className="whitespace-nowrap text-[11px] text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400"
+            >
+              {isGroupExpanded ? "개별 가격 접기 ▲" : "개별 가격 보기 ▾"}
+            </button>
+          )}
+        </span>
+      </div>
+
+      {actionTexts.map((text) => (
+        <CostBadge key={text}>{text}</CostBadge>
+      ))}
+
+      {isNoteOpen && (
+        <div className="flex flex-col gap-1 rounded bg-gray-50 px-1.5 py-1 text-[11px] text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+          {assumptionTexts.length > 0 && (
+            <p className="break-keep [overflow-wrap:anywhere]">
+              <span className="font-medium text-gray-600 dark:text-gray-300">가정</span> {assumptionTexts.join(" · ")}
+            </p>
+          )}
+          {limitationTexts.length > 0 && (
+            <p className="break-keep [overflow-wrap:anywhere]">
+              <span className="font-medium text-gray-600 dark:text-gray-300">미반영</span> {limitationTexts.join(" · ")}
+            </p>
+          )}
+          {hasFreeTierMemo && (
+            <p className="break-keep [overflow-wrap:anywhere]">
+              <span className="font-medium text-gray-600 dark:text-gray-300">무료 제공량</span> {freeTierTexts.join(" · ")}
+            </p>
+          )}
+        </div>
+      )}
+
+      {isGroupExpanded && (
+        <ul className="mt-0.5 flex flex-col gap-0.5 border-l border-gray-200 pl-2 dark:border-gray-700">
+          {group.members.map((member) => (
+            <li key={member.nodeId} className="flex items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+              <span className="min-w-0 truncate">{member.label}</span>
+              <span className="shrink-0">월 ${formatMonthlyCostUsd(member.monthlyCostUsd ?? 0)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -247,6 +435,36 @@ export function CostPanel({
   onFocusNodes: (nodeIds: string[]) => void;
   onToggleAlbPartialCost: (nodeId: string, next: boolean) => void;
 }) {
+  // M3: 메모 펼침/목록 접기 상태 — early return보다 먼저 선언해야 Hooks 규칙을 지킨다.
+  const [allNotesOpen, setAllNotesOpen] = useState(false);
+  const [rowNoteOverrides, setRowNoteOverrides] = useState<Record<string, boolean>>({});
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Set<string>>(new Set());
+  const [showAllResolved, setShowAllResolved] = useState(false);
+
+  function isRowNoteOpen(key: string): boolean {
+    return rowNoteOverrides[key] ?? allNotesOpen;
+  }
+  function toggleRowNote(key: string) {
+    setRowNoteOverrides((prev) => ({ ...prev, [key]: !isRowNoteOpen(key) }));
+  }
+  function toggleAllNotes() {
+    setAllNotesOpen((prev) => !prev);
+    // "메모 모두 펼치기/접기"는 개별 토글을 덮어쓰는 스위치다 — 이전에 손으로 연/닫은 행이 남아있으면
+    // 그 행만 눌러도 전체 스위치를 거스르게 되어 헷갈린다.
+    setRowNoteOverrides({});
+  }
+  function toggleGroupExpanded(key: string) {
+    setExpandedGroupKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
   if (!summary || summary.lines.length === 0) {
     return <p className="p-3 text-xs text-gray-400 dark:text-gray-500">캔버스에 컴포넌트를 추가하면 여기에 비용이 표시돼요.</p>;
   }
@@ -258,12 +476,20 @@ export function CostPanel({
   const needsInputLines = eligibleLines.filter((line) => line.unresolvedReason === "needs-input");
   const notSupportedLines = eligibleLines.filter((line) => line.unresolvedReason === "not-supported");
 
-  // 2단계 후속: "가장 큰 비용 항목과 비중" — 반영된 라인 중 월 비용이 가장 큰 것 하나와 총합 대비 비중.
-  const biggestLine =
+  const resolvedGroups = sortCostLineGroups(buildCostLineGroups(resolvedLines));
+  const visibleActionCount = resolvedGroups.filter((group) => group.hasActionNote).length;
+  const visibleResolvedCount = Math.max(RESOLVED_VISIBLE_MIN, visibleActionCount);
+  const visibleResolvedGroups = resolvedGroups.slice(0, visibleResolvedCount);
+  const hiddenResolvedGroups = resolvedGroups.slice(visibleResolvedCount);
+  const hiddenResolvedTotalUsd = hiddenResolvedGroups.reduce((sum, group) => sum + group.totalMonthlyCostUsd, 0);
+  const hiddenResolvedNames = hiddenResolvedGroups.map((group) => groupDisplayLabel(group));
+
+  // 2단계 후속(M3에서 묶음 기준으로 다시 계산): "가장 큰 비용 항목과 비중" — 묶음 중 월 비용이 가장 큰 것 하나.
+  const biggestGroup =
     summary.totalMonthlyCostUsd > 0
-      ? resolvedLines.reduce((max, line) => (line.monthlyCostUsd! > (max?.monthlyCostUsd ?? -Infinity) ? line : max), null as NodeCostLine | null)
+      ? resolvedGroups.reduce((max, group) => (group.totalMonthlyCostUsd > (max?.totalMonthlyCostUsd ?? -Infinity) ? group : max), null as CostLineGroup | null)
       : null;
-  const biggestLineSharePercent = biggestLine ? (biggestLine.monthlyCostUsd! / summary.totalMonthlyCostUsd) * 100 : null;
+  const biggestGroupSharePercent = biggestGroup ? (biggestGroup.totalMonthlyCostUsd / summary.totalMonthlyCostUsd) * 100 : null;
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3 dark:bg-gray-900">
@@ -306,11 +532,11 @@ export function CostPanel({
         <div className="my-2.5 border-t border-blue-200 dark:border-blue-800" />
 
         {/* 3순위: 작게 — 가장 큰 비용 항목 */}
-        {biggestLine && biggestLineSharePercent !== null && (
+        {biggestGroup && biggestGroupSharePercent !== null && (
           <p className="text-[10px] text-gray-400 dark:text-gray-400">
             가장 큰 비용 항목:{" "}
             <span className="dark:text-gray-200">
-              {biggestLine.label} ({biggestLineSharePercent.toFixed(0)}%)
+              {groupDisplayLabel(biggestGroup)} ({biggestGroupSharePercent.toFixed(0)}%)
             </span>
           </p>
         )}
@@ -322,11 +548,40 @@ export function CostPanel({
       </div>
 
       {resolvedLines.length > 0 && (
-        <CostGroup title={`반영됨 · ${resolvedLines.length}`}>
-          {resolvedLines.map((line) => (
-            <ResolvedRow key={line.nodeId} line={line} onToggleAlbPartialCost={onToggleAlbPartialCost} />
-          ))}
-        </CostGroup>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">반영됨 · {resolvedLines.length}</p>
+            <button
+              type="button"
+              onClick={toggleAllNotes}
+              className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              메모 모두 {allNotesOpen ? "접기" : "펼치기"}
+            </button>
+          </div>
+          <ul className="flex flex-col gap-1.5">
+            {(showAllResolved ? resolvedGroups : visibleResolvedGroups).map((group) => (
+              <GroupedResolvedRow
+                key={group.key}
+                group={group}
+                isGroupExpanded={expandedGroupKeys.has(group.key)}
+                onToggleGroupExpanded={() => toggleGroupExpanded(group.key)}
+                isNoteOpen={isRowNoteOpen(group.key)}
+                onToggleNote={() => toggleRowNote(group.key)}
+                onToggleAlbPartialCost={onToggleAlbPartialCost}
+              />
+            ))}
+          </ul>
+          {hiddenResolvedGroups.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAllResolved((prev) => !prev)}
+              className="mt-1.5 text-left text-[11px] text-blue-600 hover:underline dark:text-blue-400"
+            >
+              {showAllResolved ? "접기" : `나머지 ${hiddenResolvedGroups.length}개 보기 · ${hiddenResolvedNames.join("·")} · 월 $${formatMonthlyCostUsd(hiddenResolvedTotalUsd)}`}
+            </button>
+          )}
+        </div>
       )}
 
       {needsPresetLines.length > 0 && (
@@ -355,11 +610,20 @@ export function CostPanel({
       )}
 
       {notSupportedLines.length > 0 && (
-        <CostGroup title={`가격 계산을 아직 지원하지 않아요 · ${notSupportedLines.length}`}>
-          {notSupportedLines.map((line) => (
-            <UnresolvedRow key={line.nodeId} line={line} />
-          ))}
-        </CostGroup>
+        <div className="rounded-lg border border-gray-200 p-2.5 text-xs dark:border-gray-700">
+          <p className="font-semibold text-gray-700 dark:text-gray-200">가격 계산을 아직 지원하지 않아요 · {notSupportedLines.length}</p>
+          <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">아래 서비스는 합계에 들어가지 않았어요. 그래서 위 금액은 하한값이에요.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {Array.from(new Set(notSupportedLines.map((line) => COMPONENT_META[line.type].label))).map((label) => (
+              <span
+                key={label}
+                className="rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+              >
+                {label}
+              </span>
+            ))}
+          </div>
+        </div>
       )}
 
       <details className="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-700">
