@@ -20,5 +20,6 @@ export function evaluateNatGatewayRule(graph: ArchitectureGraph): RuleEvaluation
   }
 
   const passed = natGatewayIds.length >= 2;
-  return { ruleCode: 'NAT-001', passed, applicable: true, detail: passed ? {} : { nodeIds: natGatewayIds } };
+  // V8: 통과했을 때도 검사한 NAT Gateway 이름을 알려줄 수 있게 nodeIds를 항상 채운다.
+  return { ruleCode: 'NAT-001', passed, applicable: true, detail: { nodeIds: natGatewayIds } };
 }

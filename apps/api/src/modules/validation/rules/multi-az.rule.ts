@@ -19,11 +19,14 @@ function evaluateGroupMembershipRule(graph: ArchitectureGraph, targetTypes: Comp
     })
     .map((node) => node.id);
 
+  // V8: 통과했을 때도 "검사한 노드가 누구인지" 알려준다 — 위반이면 위반한 노드, 통과면 대상 전체.
+  const reportedNodeIds = violatingNodeIds.length > 0 ? violatingNodeIds : targetNodes.map((node) => node.id);
+
   return {
     ruleCode,
     passed: violatingNodeIds.length === 0,
     applicable: true,
-    detail: violatingNodeIds.length > 0 ? { nodeIds: violatingNodeIds } : {},
+    detail: { nodeIds: reportedNodeIds },
   };
 }
 

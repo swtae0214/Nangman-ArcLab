@@ -58,10 +58,14 @@ export function evaluateGroupRedundancy(
 
   const violatingNodeIds = [...new Set([...notInGroup, ...underMinimumIds])];
 
+  // V8: 통과했을 때도 "검사한 노드가 누구인지"를 알려줘야 화면에서 "웹 서버 1·2가 이중화돼 있어요"처럼
+  // 이름을 붙일 수 있다 — 위반이면 위반한 노드, 통과면 검사 대상 전체(memberNodes)를 돌려준다.
+  const reportedNodeIds = violatingNodeIds.length > 0 ? violatingNodeIds : memberNodes.map((node) => node.id);
+
   return {
     ruleCode,
     passed: violatingNodeIds.length === 0,
     applicable: true,
-    detail: violatingNodeIds.length > 0 ? { nodeIds: violatingNodeIds } : {},
+    detail: { nodeIds: reportedNodeIds },
   };
 }

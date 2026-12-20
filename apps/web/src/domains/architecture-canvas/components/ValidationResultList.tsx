@@ -13,6 +13,7 @@ import {
   summarizeValidationResults,
   VIOLATED_ROW_STYLE,
 } from "../validation-style";
+import { PASSED_MESSAGES, VIOLATED_MESSAGES } from "../validation-messages";
 import { ChevronIcon, ValidationStatusIcon, type ValidationRowStatus } from "./ValidationStatusIcon";
 
 interface ValidationResultListProps {
@@ -23,6 +24,8 @@ interface ValidationResultListProps {
   onFocusNodes?: (nodeIds: string[]) => void;
   /** 하단 "다음으로 실험해보기" 버튼 — 지금은 시뮬레이션 탭으로만 이동시킨다(구체적인 시나리오 자동 실행 연결은 추후 작업). */
   onGoToExperiment?: () => void;
+  /** V8: 규칙이 지목한 노드 id를 사람이 읽을 이름으로 바꾸는 조회표 — 없는 id는 id를 그대로 보여준다. */
+  nodeLabelsById?: ReadonlyMap<string, string>;
 }
 
 function formatElapsed(timestamp: number): string {
@@ -46,22 +49,28 @@ function rowStatus(result: ValidationRuleResult): ValidationRowStatus {
  * 테두리/배경에만) + 심각도별 배경색(심각만 왼쪽 4px 강조선 추가). 펼쳤을 때 버튼은 심각 위반만
  * 채움(파랑), 나머지는 외곽선.
  *
- * V8(문제/방향, 확인한 것/결과 구조화 문구)은 아직 데이터에 없는 필드라 보류 — 지금은 기존
- * description 하나를 그대로 보여준다.
+ * V8: 위반 행은 "문제/방향", 통과 행은 "확인한 것/결과"로 — 노드 이름을 끼워 "내 그림 기준" 문장을
+ * 보여준다(validation-messages.ts). 그 규칙 코드에 맞는 문구가 없으면(아직 안 채웠거나 새 규칙)
+ * 기존 description을 그대로 보여주는 걸로 자연스럽게 대체한다.
  */
 function ValidationItem({
   result,
   isOpen,
   onToggle,
   onFocusNodes,
+  nodeLabelsById,
 }: {
   result: ValidationRuleResult;
   isOpen: boolean;
   onToggle: () => void;
   onFocusNodes?: (nodeIds: string[]) => void;
+  nodeLabelsById?: ReadonlyMap<string, string>;
 }) {
   const nodeIds = result.detail.nodeIds ?? [];
   const status = rowStatus(result);
+  const labelText = nodeIds.map((id) => nodeLabelsById?.get(id) ?? id).join("·");
+  const violatedMessage = !result.passed ? VIOLATED_MESSAGES[result.ruleCode]?.(labelText) : undefined;
+  const passedMessage = result.passed ? PASSED_MESSAGES[result.ruleCode]?.(labelText) : undefined;
 
   const rowStyle: CSSProperties | undefined = result.passed
     ? isOpen
@@ -92,7 +101,27 @@ function ValidationItem({
       </button>
       {isOpen && (
         <div className="mt-1.5 pl-[26px]">
-          <p className="text-xs opacity-80">{result.description}</p>
+          {violatedMessage ? (
+            <div className="flex flex-col gap-1 text-xs opacity-80">
+              <p>
+                <span className="font-semibold">문제</span> {violatedMessage.problem}
+              </p>
+              <p>
+                <span className="font-semibold">방향</span> {violatedMessage.direction}
+              </p>
+            </div>
+          ) : passedMessage ? (
+            <div className="flex flex-col gap-1 text-xs opacity-80">
+              <p>
+                <span className="font-semibold">확인한 것</span> {passedMessage.checked}
+              </p>
+              <p>
+                <span className="font-semibold">결과</span> {passedMessage.result}
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs opacity-80">{result.description}</p>
+          )}
           {!result.passed && nodeIds.length > 0 && onFocusNodes && (
             <button
               type="button"
@@ -113,7 +142,7 @@ function ValidationItem({
   );
 }
 
-export function ValidationResultList({ report, checkedAt, onFocusNodes, onGoToExperiment }: ValidationResultListProps) {
+export function ValidationResultList({ report, checkedAt, onFocusNodes, onGoToExperiment, nodeLabelsById }: ValidationResultListProps) {
   const [openedCode, setOpenedCode] = useState<string | null>(null);
   const [collapsedOverrides, setCollapsedOverrides] = useState<ReadonlySet<RuleSeverity>>(() => new Set());
   const [openedPassedBundles, setOpenedPassedBundles] = useState<ReadonlySet<RuleSeverity>>(() => new Set());
@@ -206,6 +235,7 @@ export function ValidationResultList({ report, checkedAt, onFocusNodes, onGoToEx
                         isOpen={openedCode === result.ruleCode}
                         onToggle={() => setOpenedCode((current) => (current === result.ruleCode ? null : result.ruleCode))}
                         onFocusNodes={onFocusNodes}
+                        nodeLabelsById={nodeLabelsById}
                       />
                     </li>
                   ))}
@@ -232,6 +262,7 @@ export function ValidationResultList({ report, checkedAt, onFocusNodes, onGoToEx
                                   isOpen={openedCode === result.ruleCode}
                                   onToggle={() => setOpenedCode((current) => (current === result.ruleCode ? null : result.ruleCode))}
                                   onFocusNodes={onFocusNodes}
+                                  nodeLabelsById={nodeLabelsById}
                                 />
                               </li>
                             ))}
@@ -246,6 +277,7 @@ export function ValidationResultList({ report, checkedAt, onFocusNodes, onGoToEx
                             isOpen={openedCode === result.ruleCode}
                             onToggle={() => setOpenedCode((current) => (current === result.ruleCode ? null : result.ruleCode))}
                             onFocusNodes={onFocusNodes}
+                            nodeLabelsById={nodeLabelsById}
                           />
                         </li>
                       ))

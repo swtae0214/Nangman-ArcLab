@@ -64,10 +64,15 @@ export function evaluateAzDiversity(
     }
   }
 
+  // V8: 통과했을 때도 "검사한 노드가 누구인지" 알려준다 — 단, 그룹에 아예 안 속한 멤버는 이 규칙이
+  // 검사한 대상이 아니라서(ASG-001/FARGATE-001이 이미 잡는 문제) 뺀다(membersByGroupId에 든 것만).
+  const checkedNodeIds = [...membersByGroupId.values()].flat().map((member) => member.id);
+  const reportedNodeIds = violatingNodeIds.length > 0 ? violatingNodeIds : checkedNodeIds;
+
   return {
     ruleCode,
     passed: violatingNodeIds.length === 0,
     applicable: true,
-    detail: violatingNodeIds.length > 0 ? { nodeIds: violatingNodeIds } : {},
+    detail: reportedNodeIds.length > 0 ? { nodeIds: reportedNodeIds } : {},
   };
 }

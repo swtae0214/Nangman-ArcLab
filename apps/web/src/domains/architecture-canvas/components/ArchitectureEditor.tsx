@@ -242,6 +242,8 @@ export function ArchitectureEditor({ id }: { id: string }) {
   // F8(A3): 트래픽 입력(RPS)은 사용자(USER) 노드에만 있는 단일 출처라, 시뮬레이션 탭은 이 값을
   // 읽기 전용으로 받아쓰고 "사용자 노드에서 수정" 링크만 제공한다(자체 RPS 입력 필드 없음).
   const entryUserNode = useMemo(() => liveGraph.nodes.find((node) => node.type === "USER"), [liveGraph.nodes]);
+  // V8: 정적 검증 패널이 "문제/방향"·"확인한 것/결과" 문구에 노드 이름을 끼워 넣을 때 쓰는 조회표.
+  const nodeLabelsById = useMemo(() => new Map(liveGraph.nodes.map((node) => [node.id, node.data.label])), [liveGraph.nodes]);
   const handleGraphChangeWithTutorial = useCallback(
     (graph: ArchitectureGraph) => {
       handleGraphChange(graph);
@@ -329,6 +331,7 @@ export function ArchitectureEditor({ id }: { id: string }) {
             checkedAt={validation.submittedAt}
             onFocusNodes={handleFocusNodes}
             onGoToExperiment={handleGoToExperiment}
+            nodeLabelsById={nodeLabelsById}
           />
         ) : (
           <p className="p-3 text-xs text-gray-400 dark:text-gray-500">

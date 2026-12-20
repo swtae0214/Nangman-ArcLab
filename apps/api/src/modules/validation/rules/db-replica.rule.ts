@@ -32,10 +32,16 @@ export function evaluateDbReplicaRule(graph: ArchitectureGraph): RuleEvaluation 
     .filter((pair) => !presentTypes.has(pair.replicaType))
     .flatMap((pair) => graph.nodes.filter((node) => node.type === pair.primaryType).map((node) => node.id));
 
+  // V8: 통과했을 때도 "검사한 노드가 누구인지" 알려준다 — 위반이면 위반한 1차 DB, 통과면 대상 1차 DB 전체.
+  const reportedNodeIds =
+    violatingNodeIds.length > 0
+      ? violatingNodeIds
+      : applicablePairs.flatMap((pair) => graph.nodes.filter((node) => node.type === pair.primaryType).map((node) => node.id));
+
   return {
     ruleCode: 'DB-002',
     passed: violatingNodeIds.length === 0,
     applicable: true,
-    detail: violatingNodeIds.length > 0 ? { nodeIds: violatingNodeIds } : {},
+    detail: { nodeIds: reportedNodeIds },
   };
 }
