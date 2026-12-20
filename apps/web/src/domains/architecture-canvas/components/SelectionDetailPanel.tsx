@@ -34,7 +34,9 @@ interface SelectionDetailPanelProps {
   report?: ArchitectureValidationReport;
   onFocusNodes: (nodeIds: string[]) => void;
   onClose: () => void;
-  onGoToExperiment: () => void;
+  /** 18단계: IAM 노드에서 "장애 주입"을 누르면, 시뮬레이션 탭의 "IAM 역할 차단" 시나리오에
+   *  이 역할을 미리 채워 넣는다. */
+  onGoToExperiment: (prefill?: { failureScenarioCode: string; targetNodeId?: string }) => void;
   onUpdateEntryTraffic: (nodeId: string, patch: { entryAvgRps?: number; entryPeakMultiplier?: number; entryAvgResponseSizeKb?: number }) => void;
   onUpdateEdgeTraffic: (edgeIds: string[], patch: { distributionWeight?: number; callsPerRequest?: number }) => void;
   onUpdateIamBlockedTargets: (nodeId: string, blockedTargetIds: string[]) => void;
@@ -588,7 +590,7 @@ export function SelectionDetailPanel({
         {elementInfo.type === "USER" ? (
           <button
             type="button"
-            onClick={onGoToExperiment}
+            onClick={() => onGoToExperiment()}
             className="flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-3 py-2.5 text-left text-sm font-medium text-blue-600 hover:bg-blue-50 dark:border-blue-700 dark:bg-gray-900 dark:text-blue-300 dark:hover:bg-blue-950"
           >
             ↗ 트래픽 급증{" "}
@@ -598,14 +600,18 @@ export function SelectionDetailPanel({
           <>
             <button
               type="button"
-              onClick={onGoToExperiment}
+              onClick={() =>
+                onGoToExperiment(
+                  elementInfo.type === "IAM" ? { failureScenarioCode: "IAM_ROLE_BLOCKED", targetNodeId: elementInfo.id } : undefined,
+                )
+              }
               className="flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-3 py-2.5 text-left text-sm font-medium text-blue-600 hover:bg-blue-50 dark:border-blue-700 dark:bg-gray-900 dark:text-blue-300 dark:hover:bg-blue-950"
             >
               ⚡ {elementInfo.label} 장애 주입
             </button>
             <button
               type="button"
-              onClick={onGoToExperiment}
+              onClick={() => onGoToExperiment()}
               className="flex items-center gap-2 rounded-lg border border-blue-300 bg-white px-3 py-2.5 text-left text-sm font-medium text-blue-600 hover:bg-blue-50 dark:border-blue-700 dark:bg-gray-900 dark:text-blue-300 dark:hover:bg-blue-950"
             >
               ↗ 트래픽 2배로 늘려 보기

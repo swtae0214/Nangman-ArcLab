@@ -213,6 +213,10 @@ model SimulationRun {
   expectedRps           Decimal  @map("expected_rps") @db.Decimal(10, 2)
   failureScenarioCode   String?  @map("failure_scenario_code")
   failureDurationSec    Int?     @map("failure_duration_sec")
+  /// 18단계: "IAM 역할 차단" 시나리오에서 차단 대상으로 고른 IAM 역할 노드 id — 실행 이력에서
+  /// "어떤 역할을 차단한 실행인지" 구분하려고 저장한다(그래프 노드 id라서 삭제된 노드를 가리킬 수도
+  /// 있다는 점은 화면에서 감안해야 한다).
+  targetNodeId          String?  @map("target_node_id")
   observationPeriodSec  Int      @map("observation_period_sec")
   createdAt             DateTime @default(now()) @map("created_at")
 

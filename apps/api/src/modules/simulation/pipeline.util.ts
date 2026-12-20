@@ -46,6 +46,9 @@ export interface PipelineOptions {
    *  실패하는지. 큐잉 능력(c·μ)이 줄어드는 게 아니라, 능력껏 처리한 요청 중 일부가 "거부"당하는
    *  것이므로 rho/isSaturated/avgLatencyMs는 그대로 두고 throughputRps만 줄인다. */
   requestFailureRatioByNodeId?: Map<string, number>;
+  /** 이 노드 id들은 callsPerRequest를 직접 입력하지 않아 기본값으로 실패율을 계산했다 — 경고 문구에
+   *  "기본값으로 계산했어요"를 덧붙이기 위함. */
+  usedDefaultCallsPerRequestNodeIds?: Set<string>;
 }
 
 /**
@@ -176,8 +179,15 @@ export function computePipeline(
     );
     if (requestFailureRatio > 0) {
       iamFailureLimitedNodeIds.add(groupKey);
+      // 사용자 보고: 역할을 같이 쓰는 노드가 여러 개(예: ASG 서버 2대)인데 경고 문구엔 대표 노드
+      // 이름 하나만 나와서 "나머지 노드는 괜찮다"로 오해할 수 있었다 — 그룹 멤버 이름을 전부 나열한다.
+      const affectedLabels = members.map((member) => member.data.label).join('·');
+      const usedDefault = members.some((member) => options.usedDefaultCallsPerRequestNodeIds?.has(member.id));
+      const defaultNote = usedDefault
+        ? ' 호출 횟수를 입력하지 않은 연결선은 기본값(요청 1건당 1회)으로 계산했어요.'
+        : '';
       warnings.push(
-        `"${representative.data.label}" 노드가 쓰는 IAM 역할이 차단되어, 이 노드의 요청 중 약 ${Math.round(requestFailureRatio * 100)}%가 실패한다고 가정했습니다.`,
+        `"${affectedLabels}" 노드가 쓰는 IAM 역할이 차단되어, 이 노드의 요청 중 약 ${Math.round(requestFailureRatio * 100)}%가 실패한다고 가정해요.${defaultNote}`,
       );
     }
 

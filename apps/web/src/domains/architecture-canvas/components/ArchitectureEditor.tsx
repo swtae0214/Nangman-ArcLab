@@ -95,8 +95,15 @@ export function ArchitectureEditor({ id }: { id: string }) {
     canvasRef.current?.selectNodes([]);
   }, []);
 
-  const handleGoToExperiment = useCallback(() => {
+  const [experimentPrefill, setExperimentPrefill] = useState<{ failureScenarioCode: string; targetNodeId?: string } | null>(null);
+
+  /** 18단계: IAM 노드 인스펙터의 "장애 주입"에서 들어오면, 시뮬레이션 탭이 "IAM 역할 차단" +
+   *  그 역할을 미리 채워 넣는다. 선택을 유지한 채로는 우측 패널이 계속 상세 패널로 남아있어서
+   *  탭이 안 보이므로, 선택도 같이 해제한다. */
+  const handleGoToExperiment = useCallback((prefill?: { failureScenarioCode: string; targetNodeId?: string }) => {
+    setExperimentPrefill(prefill ?? null);
     setActiveTab("simulation");
+    canvasRef.current?.selectNodes([]);
   }, []);
 
   const handleUpdateEntryTraffic = useCallback(
@@ -334,8 +341,10 @@ export function ArchitectureEditor({ id }: { id: string }) {
       {activeTab === "simulation" && (
         <SimulationPanel
           architectureId={id}
+          graph={liveGraph}
           entryAvgRps={entryUserNode?.data.entryAvgRps}
           entryUserNodeId={entryUserNode?.id}
+          initialPrefill={experimentPrefill}
           onFocusNodes={handleFocusNodes}
         />
       )}

@@ -1,12 +1,14 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { SimulationRunSummary } from "@nangman/shared-types";
-import { useEffect, useRef, useState } from "react";
+import { computeIamRoleInfo, type ArchitectureGraph, type SimulationRunSummary } from "@nangman/shared-types";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { useDeleteSimulationRun, useFailureScenarios, useRunSimulation, useSimulationRuns } from "../hooks/useSimulation";
+
+const IAM_ROLE_BLOCKED_SCENARIO_CODE = "IAM_ROLE_BLOCKED";
 
 const SECONDS_PER_DAY = 86_400;
 const MAX_COMPARE_SELECTION = 2;
@@ -40,6 +42,9 @@ const UNDO_WINDOW_MS = 6_000;
 const formSchema = z.object({
   targetAvailability: z.number().min(0).max(100),
   failureScenarioCode: z.string(),
+  /** 18단계: "IAM 역할 차단" 시나리오일 때만 의미가 있다 — 필수 여부는 IAM 노드 개수에 따라
+   *  달라져서(0/1/2개 이상) zod가 아니라 "실험 실행" 버튼 비활성화로 막는다. */
+  targetNodeId: z.string().optional(),
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -48,16 +53,40 @@ function formatLatency(ms: number | null): string {
   return ms === null ? "계산 불가(포화)" : `${ms.toFixed(1)}ms`;
 }
 
+/** 처리량이 0이면 지연 숫자는 의미가 없다("요청을 하나도 못 처리했는데 응답은 빠르다"로 오해됨) —
+ *  이땐 지연 대신 "—"를 보여주고, 호출한 쪽에서 별도 안내 문구를 덧붙인다. */
+function formatPhaseLatency(endToEndLatencyMs: number | null, throughputRps: number): string {
+  return throughputRps === 0 ? "—" : formatLatency(endToEndLatencyMs);
+}
+
+/** 장애 지속시간(초) → 분/시간 단위로 바꿔서 보여준다. */
+function formatDurationSec(sec: number): string {
+  if (sec % 3600 === 0 && sec >= 3600) return `${sec / 3600}시간`;
+  if (sec % 60 === 0 && sec >= 60) return `${sec / 60}분`;
+  return `${sec}초`;
+}
+
 /** P3: 실행 이력·비교표의 비용 — 천 단위 쉼표, 소수점은 안 보여준다(원래도 추정치라 센트 단위가 의미 없다). */
 function formatMonthlyCost(usd: number): string {
   return `$${Math.round(usd).toLocaleString("en-US")}`;
 }
 
 /** P3: 장애 시나리오 코드 → 실행 이력 행의 제목으로 쓸 이름. 평상시 실행은 "장애 없음"으로 보여준다
- *  (입력 폼 select의 "없음 (평상시만 계산)"과는 다른, 이력 목록 전용 문구). */
-function scenarioTitle(code: string | undefined, scenarios: { code: string; displayName: string }[] | undefined): string {
+ *  (입력 폼 select의 "없음 (평상시만 계산)"과는 다른, 이력 목록 전용 문구).
+ *  18단계: "IAM 역할 차단"은 역할이 여러 개일 수 있어서, 시나리오 이름만으로는 이력에서 어느 역할을
+ *  차단한 실행인지 구분이 안 됐다 — targetNodeId로 현재 그래프의 역할 라벨을 찾아 같이 보여준다.
+ *  그 역할이 이미 지워졌으면(그래프에 더 이상 없으면) "역할 삭제됨"으로 표시한다. */
+function scenarioTitle(
+  code: string | undefined,
+  scenarios: { code: string; displayName: string }[] | undefined,
+  targetNodeId: string | undefined,
+  iamRoles: { nodeId: string; label: string }[],
+): string {
   if (!code) return "장애 없음";
-  return scenarios?.find((scenario) => scenario.code === code)?.displayName ?? code;
+  const base = scenarios?.find((scenario) => scenario.code === code)?.displayName ?? code;
+  if (code !== IAM_ROLE_BLOCKED_SCENARIO_CODE || !targetNodeId) return base;
+  const role = iamRoles.find((candidate) => candidate.nodeId === targetNodeId);
+  return `${base} · ${role?.label ?? "역할 삭제됨"}`;
 }
 
 function TrashIcon({ size = 15 }: { size?: number }) {
@@ -107,14 +136,20 @@ function DeleteUndoToast({ count, onUndo }: { count: number; onUndo: () => void 
  */
 export function SimulationPanel({
   architectureId,
+  graph,
   entryAvgRps,
   entryUserNodeId,
+  initialPrefill,
   onFocusNodes,
 }: {
   architectureId: string;
+  /** 18단계: "IAM 역할 차단" 시나리오의 역할 선택 드롭다운이 캔버스의 IAM 노드 목록을 읽어야 해서 추가. */
+  graph: ArchitectureGraph;
   /** F8(A3): 사용자(USER) 노드의 평균 RPS — 트래픽 입력의 단일 출처. 여기서는 읽기 전용으로만 쓴다. */
   entryAvgRps?: number;
   entryUserNodeId?: string;
+  /** 18단계: IAM 노드 인스펙터의 "장애 주입"에서 들어왔을 때, 장애 시나리오·역할을 미리 채워 넣는다. */
+  initialPrefill?: { failureScenarioCode: string; targetNodeId?: string } | null;
   onFocusNodes: (nodeIds: string[]) => void;
 }) {
   const failureScenariosQuery = useFailureScenarios();
@@ -199,15 +234,79 @@ export function SimulationPanel({
     register,
     handleSubmit,
     control,
+    setValue,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       targetAvailability: 99.9,
       failureScenarioCode: "",
+      targetNodeId: "",
     },
   });
   const targetAvailability = useWatch({ control, name: "targetAvailability" });
+  const failureScenarioCode = useWatch({ control, name: "failureScenarioCode" });
+  const targetNodeId = useWatch({ control, name: "targetNodeId" });
+  const isIamRoleBlockScenario = failureScenarioCode === IAM_ROLE_BLOCKED_SCENARIO_CODE;
+
+  // 18단계: "IAM 역할 차단"의 역할 선택 드롭다운 — 그래프의 IAM 노드와, 각 역할을 쓰는 서버 수를
+  // 구한다(0대면 선택지에서 비활성화 — 차단해도 영향받는 서버가 없어서).
+  const iamRoles = useMemo(
+    () =>
+      graph.nodes
+        .filter((node) => node.type === "IAM")
+        .map((node) => ({ nodeId: node.id, label: node.data.label, connectedServerCount: computeIamRoleInfo(graph, node.id).computeNodes.length })),
+    [graph],
+  );
+
+  // IAM 인스펙터의 "장애 주입"에서 역할을 미리 채워 넣고 들어왔는지 — 켜져 있으면 드롭다운 대신
+  // 칩으로 보여주고, "변경"을 누르면 꺼서 드롭다운으로 되돌린다.
+  const [cameFromInspector, setCameFromInspector] = useState(false);
+
+  useEffect(() => {
+    if (!initialPrefill) return;
+    setValue("failureScenarioCode", initialPrefill.failureScenarioCode);
+    setValue("targetNodeId", initialPrefill.targetNodeId ?? "");
+    // initialPrefill은 IAM 인스펙터 클릭이라는 외부 이벤트(부모의 props 변화)에 반응하는 구독이라,
+    // 렌더에서 바로 파생시킬 수 있는 상태가 아니다.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCameFromInspector(initialPrefill.targetNodeId !== undefined);
+  }, [initialPrefill, setValue]);
+
+  // 시나리오를 "IAM 역할 차단"이 아닌 다른 걸로 바꾸면 역할 선택을 초기화한다 — 사용자의 select
+  // 조작(외부 폼 상태)에 반응하는 구독이다.
+  // previousScenarioCodeRef로 "진짜 바뀐 경우"만 골라낸다 — 그냥 비교 없이 매 렌더 체크하면,
+  // 인스펙터 프리필 직후(마운트 시 아직 setValue가 반영되기 전 렌더)에도 이 effect가 같은
+  // 커밋에서 함께 실행되면서 프리필 값을 바로 지워버리는 문제가 있었다.
+  const previousScenarioCodeRef = useRef(failureScenarioCode);
+  useEffect(() => {
+    const previousScenarioCode = previousScenarioCodeRef.current;
+    previousScenarioCodeRef.current = failureScenarioCode;
+    if (previousScenarioCode === failureScenarioCode) return;
+    if (!isIamRoleBlockScenario) {
+      setValue("targetNodeId", "");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCameFromInspector(false);
+    }
+  }, [failureScenarioCode, isIamRoleBlockScenario, setValue]);
+
+  // IAM 노드가 하나뿐이면 드롭다운 없이 자동으로 선택하고, 선택한 역할 노드가 캔버스에서
+  // 지워지면(또는 애초에 없으면) 선택을 해제해 위 자동 선택 규칙이 다시 적용되게 한다.
+  useEffect(() => {
+    if (!isIamRoleBlockScenario || cameFromInspector) return;
+    const stillExists = iamRoles.some((role) => role.nodeId === targetNodeId);
+    if (targetNodeId && !stillExists) {
+      setValue("targetNodeId", "");
+      return;
+    }
+    if (!targetNodeId && iamRoles.length === 1) {
+      setValue("targetNodeId", iamRoles[0]!.nodeId);
+    }
+  }, [isIamRoleBlockScenario, cameFromInspector, iamRoles, targetNodeId, setValue]);
+
+  const selectedIamRole = iamRoles.find((role) => role.nodeId === targetNodeId);
+  // 역할이 2개 이상이라 드롭다운에서 직접 골라야 하는데 아직 안 골랐으면 실행을 막는다.
+  const isIamRoleSelectionMissing = isIamRoleBlockScenario && !cameFromInspector && iamRoles.length > 1 && !targetNodeId;
 
   const onSubmit = handleSubmit((values) => {
     if (entryAvgRps === undefined) return;
@@ -216,6 +315,7 @@ export function SimulationPanel({
       expectedRps: entryAvgRps,
       observationPeriodSec,
       ...(values.failureScenarioCode ? { failureScenarioCode: values.failureScenarioCode } : {}),
+      ...(values.failureScenarioCode === IAM_ROLE_BLOCKED_SCENARIO_CODE && values.targetNodeId ? { targetNodeId: values.targetNodeId } : {}),
     });
   });
 
@@ -332,7 +432,7 @@ export function SimulationPanel({
                 <td className="p-2 text-gray-500 dark:text-gray-400">장애 시나리오</td>
                 {selectedRuns.map((run) => (
                   <td key={run.id} className="p-2 text-gray-700 dark:text-gray-200">
-                    {scenarioTitle(run.failureScenarioCode, failureScenariosQuery.data)}
+                    {scenarioTitle(run.failureScenarioCode, failureScenariosQuery.data, run.targetNodeId, iamRoles)}
                   </td>
                 ))}
               </tr>
@@ -417,12 +517,76 @@ export function SimulationPanel({
           >
             <option value="">없음 (평상시만 계산)</option>
             {failureScenariosQuery.data?.map((scenario) => (
-              <option key={scenario.code} value={scenario.code}>
+              <option
+                key={scenario.code}
+                value={scenario.code}
+                disabled={scenario.code === IAM_ROLE_BLOCKED_SCENARIO_CODE && iamRoles.length === 0}
+              >
                 {scenario.displayName}
               </option>
             ))}
           </select>
+          {isIamRoleBlockScenario && iamRoles.length === 0 && (
+            <p className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">
+              IAM 역할이 없어요. 구성도에 IAM 노드를 추가하면 쓸 수 있어요.
+            </p>
+          )}
         </label>
+
+        {isIamRoleBlockScenario && iamRoles.length > 0 && (
+          <div className="rounded border border-gray-200 px-2 py-1.5 dark:border-gray-700">
+            {cameFromInspector && selectedIamRole ? (
+              <>
+                <label htmlFor="iam-role-chip" className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                  차단할 역할
+                </label>
+                <div id="iam-role-chip" className="mt-1 flex items-center justify-between gap-2 text-sm text-gray-800 dark:text-gray-100">
+                  <span>
+                    {selectedIamRole.label} · 서버 {selectedIamRole.connectedServerCount}대
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCameFromInspector(false)}
+                    className="shrink-0 rounded border border-gray-300 px-2 py-0.5 text-[11px] font-medium text-gray-600 hover:border-blue-400 hover:text-blue-600 dark:border-gray-600 dark:text-gray-300"
+                  >
+                    변경
+                  </button>
+                </div>
+                <p className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">IAM 인스펙터에서 열었어요.</p>
+              </>
+            ) : iamRoles.length === 1 ? (
+              <>
+                <span className="text-xs font-medium text-gray-600 dark:text-gray-300">차단할 역할</span>
+                <p className="mt-1 text-sm text-gray-800 dark:text-gray-100">
+                  {iamRoles[0]!.label} · 서버 {iamRoles[0]!.connectedServerCount}대
+                </p>
+                <p className="mt-0.5 text-[11px] text-gray-400 dark:text-gray-500">IAM 역할이 하나라 자동으로 선택했어요.</p>
+              </>
+            ) : (
+              <>
+                <label htmlFor="iam-role-select" className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                  차단할 역할
+                </label>
+                <select
+                  id="iam-role-select"
+                  {...register("targetNodeId")}
+                  className="mt-1 w-full rounded border border-gray-300 px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                >
+                  <option value="">역할을 선택하세요</option>
+                  {iamRoles.map((role) => (
+                    <option key={role.nodeId} value={role.nodeId} disabled={role.connectedServerCount === 0}>
+                      {role.label} · {role.connectedServerCount === 0 ? "사용하는 서버 없음 · 차단해도 영향 없어요" : `서버 ${role.connectedServerCount}대가 사용`}
+                    </option>
+                  ))}
+                </select>
+                {!targetNodeId && (
+                  <p className="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">차단할 역할을 선택해 주세요.</p>
+                )}
+              </>
+            )}
+            <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">이 실험 동안만 막아요. 설계는 바뀌지 않아요.</p>
+          </div>
+        )}
 
         <div className="text-xs font-medium text-gray-600 dark:text-gray-300">
           관찰 기간
@@ -447,8 +611,14 @@ export function SimulationPanel({
         {/* 규칙 5: 주 버튼은 파랑 하나로 통일 — 검정 주 버튼 금지. */}
         <button
           type="submit"
-          disabled={runSimulation.isPending || entryAvgRps === undefined}
-          title={entryAvgRps === undefined ? "사용자 노드에 평균 요청 수를 먼저 입력하세요" : undefined}
+          disabled={runSimulation.isPending || entryAvgRps === undefined || isIamRoleSelectionMissing}
+          title={
+            entryAvgRps === undefined
+              ? "사용자 노드에 평균 요청 수를 먼저 입력하세요"
+              : isIamRoleSelectionMissing
+                ? "차단할 역할을 먼저 선택하세요"
+                : undefined
+          }
           className="mt-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-40"
         >
           {runSimulation.isPending ? "실행 중..." : "시뮬레이션 실행"}
@@ -457,52 +627,74 @@ export function SimulationPanel({
 
       {runSimulation.error && <p className="text-xs text-red-600 dark:text-red-400">{runSimulation.error.message}</p>}
 
-      {result && (
-        <div className="flex flex-col gap-2">
-          <div
-            className={`rounded-md border p-3 text-sm font-semibold ${
-              result.estimatedAvailabilityPercent >= result.input.targetAvailability
-                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                : "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
-            }`}
-          >
-            추정 가용성 {formatAvailabilityPercent(result.estimatedAvailabilityPercent)}% (목표 {result.input.targetAvailability}%)
-          </div>
+      {result &&
+        (() => {
+          const meetsTarget = result.estimatedAvailabilityPercent >= result.input.targetAvailability;
+          // 장애 중 처리량이 0이면 "관찰 기간 평균으로는 충족"이라는 숫자가 "장애 중에도 괜찮았다"로
+          // 읽힐 수 있다 — 이땐 목표 충족 여부와 무관하게 초록(성공) 대신 주의 톤으로 보여준다.
+          const duringFailureFullyDown = result.duringFailure !== null && result.duringFailure.throughputRps === 0;
+          const boxTone = duringFailureFullyDown
+            ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300"
+            : meetsTarget
+              ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+              : "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300";
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-md border border-gray-200 p-2 text-xs dark:border-gray-700 dark:text-gray-200">
-              <p className="mb-1 font-semibold text-gray-700 dark:text-gray-200">평상시</p>
-              <p>종단 지연: {formatLatency(result.baseline.endToEndLatencyMs)}</p>
-              <p>처리량: {result.baseline.throughputRps.toFixed(1)} RPS</p>
-            </div>
-            <div className="rounded-md border border-gray-200 p-2 text-xs dark:border-gray-700 dark:text-gray-200">
-              <p className="mb-1 font-semibold text-gray-700 dark:text-gray-200">장애 중</p>
-              {result.duringFailure ? (
-                <>
-                  <p>종단 지연: {formatLatency(result.duringFailure.endToEndLatencyMs)}</p>
-                  <p>처리량: {result.duringFailure.throughputRps.toFixed(1)} RPS</p>
-                </>
-              ) : (
-                <p className="text-gray-400 dark:text-gray-500">장애 시나리오를 선택하지 않았어요.</p>
+          return (
+            <div className="flex flex-col gap-2">
+              <div className={`rounded-md border p-3 text-sm font-semibold ${boxTone}`}>
+                <p>
+                  추정 가용성 {formatAvailabilityPercent(result.estimatedAvailabilityPercent)}% (목표 {result.input.targetAvailability}%)
+                </p>
+                {result.duringFailure !== null && (
+                  <p className="mt-1 text-[11px] font-normal opacity-80">
+                    장애 {formatDurationSec(result.input.failureDurationSec ?? 0)} 가정 · 관찰 기간 전체 평균 기준
+                  </p>
+                )}
+                {duringFailureFullyDown && (
+                  <p className="mt-1 text-[11px] font-normal">관찰 기간 평균으로는 충족이지만, 장애 중에는 요청을 처리하지 못했어요.</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-md border border-gray-200 p-2 text-xs dark:border-gray-700 dark:text-gray-200">
+                  <p className="mb-1 font-semibold text-gray-700 dark:text-gray-200">평상시</p>
+                  <p>종단 지연: {formatPhaseLatency(result.baseline.endToEndLatencyMs, result.baseline.throughputRps)}</p>
+                  <p>처리량: {result.baseline.throughputRps.toFixed(1)} RPS</p>
+                </div>
+                <div className="rounded-md border border-gray-200 p-2 text-xs dark:border-gray-700 dark:text-gray-200">
+                  <p className="mb-1 font-semibold text-gray-700 dark:text-gray-200">장애 중</p>
+                  {result.duringFailure ? (
+                    <>
+                      <p>종단 지연: {formatPhaseLatency(result.duringFailure.endToEndLatencyMs, result.duringFailure.throughputRps)}</p>
+                      <p>처리량: {result.duringFailure.throughputRps.toFixed(1)} RPS</p>
+                      {duringFailureFullyDown && (
+                        <p className="mt-0.5 text-amber-700 dark:text-amber-400">요청을 처리하지 못해요.</p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-gray-400 dark:text-gray-500">장애 시나리오를 선택하지 않았어요.</p>
+                  )}
+                </div>
+              </div>
+
+              {result.warnings.length > 0 && (
+                <ul className="list-disc pl-4 text-[11px] text-gray-400 dark:text-gray-500">
+                  {[...new Set(result.warnings)].map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              )}
+
+              <p className="text-xs text-gray-600 dark:text-gray-300">월 예상 비용: {formatMonthlyCost(result.estimatedMonthlyCostUsd)}</p>
+
+              {!result.validation.passed && (
+                <p className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-600 dark:border-red-900 dark:bg-red-950 dark:text-red-400">
+                  ⚠️ 정적 검증에서 치명적인 문제가 발견됐어요(이 실험과 별개) — 정적 검증 탭을 확인하세요.
+                </p>
               )}
             </div>
-          </div>
-
-          {!result.validation.passed && (
-            <p className="text-xs text-red-600 dark:text-red-400">⚠️ 정적 검증에서 치명적인 문제가 발견됐어요 — 정적 검증 탭을 확인하세요.</p>
-          )}
-
-          {result.warnings.length > 0 && (
-            <ul className="list-disc pl-4 text-[11px] text-gray-400 dark:text-gray-500">
-              {[...new Set(result.warnings)].map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          )}
-
-          <p className="text-xs text-gray-600 dark:text-gray-300">월 예상 비용: {formatMonthlyCost(result.estimatedMonthlyCostUsd)}</p>
-        </div>
-      )}
+          );
+        })()}
 
       <div className="mt-2 flex flex-col gap-2 border-t border-gray-200 pt-3 dark:border-gray-700">
         <div className="flex items-baseline justify-between gap-2">
@@ -534,7 +726,7 @@ export function SimulationPanel({
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium text-gray-700 dark:text-gray-200">
-                        {scenarioTitle(run.failureScenarioCode, failureScenariosQuery.data)}
+                        {scenarioTitle(run.failureScenarioCode, failureScenariosQuery.data, run.targetNodeId, iamRoles)}
                       </span>
                       <span className="block text-[11px] text-gray-400 dark:text-gray-500">
                         {run.expectedRps} RPS · {formatRunTimestamp(run.createdAt)}

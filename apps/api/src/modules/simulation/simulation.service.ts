@@ -114,6 +114,7 @@ export class SimulationService {
         expectedRps: request.expectedRps,
         failureScenarioCode: request.failureScenarioCode,
         failureDurationSec: request.failureScenarioCode ? failureDurationSec : undefined,
+        targetNodeId: request.targetNodeId,
         observationPeriodSec: request.observationPeriodSec,
         validationResults: {
           create: validation.results.map((result) => ({
@@ -137,7 +138,11 @@ export class SimulationService {
     return {
       id: run.id,
       createdAt: run.createdAt.toISOString(),
-      input: request,
+      // request를 그대로 돌려주면 failureDurationSec은 사용자가 직접 입력하지 않는 한 항상
+      // undefined다 — 실제로 계산에 쓰인 값(시나리오 기본값 또는 override)을 덮어써야, 방금 실행한
+      // 결과 화면에서도(새로고침해서 getRun으로 다시 불러올 때와 마찬가지로) "장애 N초 가정" 문구를
+      // 보여줄 수 있다.
+      input: { ...request, failureDurationSec: request.failureScenarioCode ? failureDurationSec : undefined },
       validation,
       baseline: toPhaseResult(baselinePipeline),
       duringFailure: duringFailurePipeline ? toPhaseResult(duringFailurePipeline) : null,
@@ -222,6 +227,7 @@ export class SimulationService {
         expectedRps: run.expectedRps.toNumber(),
         failureScenarioCode: run.failureScenarioCode ?? undefined,
         failureDurationSec: run.failureDurationSec ?? undefined,
+        targetNodeId: run.targetNodeId ?? undefined,
         observationPeriodSec: run.observationPeriodSec,
       },
       validation,
@@ -268,6 +274,7 @@ export class SimulationService {
         validationPassed: run.validationResults.every((result) => result.passed || result.severityAtRun !== 'CRITICAL'),
         estimatedMonthlyCostUsd: estimateMonthlyCostUsd(run.architectureSnapshot as unknown as ArchitectureGraph, presets),
         failureScenarioCode: run.failureScenarioCode ?? undefined,
+        targetNodeId: run.targetNodeId ?? undefined,
       };
     });
   }
@@ -291,6 +298,7 @@ export class SimulationService {
     const capacityReducedNodeIds = findNodesUnderScope(failureGraph, rule.scope);
 
     let requestFailureRatioByNodeId: Map<string, number> | undefined;
+    let usedDefaultCallsPerRequestNodeIds: Set<string> | undefined;
     if (rule.blockIamRoleFully) {
       if (!request.targetNodeId) {
         throw new BadRequestException('"IAM 역할 차단" 시나리오는 차단할 역할(targetNodeId)을 지정해야 합니다.');
@@ -299,13 +307,16 @@ export class SimulationService {
       if (!iamNodeExists) {
         throw new BadRequestException(`IAM 역할 노드 "${request.targetNodeId}"을(를) 찾을 수 없습니다.`);
       }
-      requestFailureRatioByNodeId = computeIamRoleBlockFailureRatios(failureGraph, request.targetNodeId).requestFailureRatioByNodeId;
+      const outcome = computeIamRoleBlockFailureRatios(failureGraph, request.targetNodeId);
+      requestFailureRatioByNodeId = outcome.requestFailureRatioByNodeId;
+      usedDefaultCallsPerRequestNodeIds = outcome.usedDefaultCallsPerRequestNodeIds;
     }
 
     const duringFailurePipeline = computePipeline(failureGraph, request.expectedRps, presets, {
       capacityReducedNodeIds,
       capacityReductionRatio: rule.capacityReductionRatio,
       requestFailureRatioByNodeId,
+      usedDefaultCallsPerRequestNodeIds,
     });
 
     return { duringFailurePipeline, failureDurationSec: request.failureDurationSec ?? scenario.defaultDurationSec };

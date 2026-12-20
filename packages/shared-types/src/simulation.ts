@@ -120,4 +120,8 @@ export interface SimulationRunSummary {
   estimatedMonthlyCostUsd: number;
   /** B9: 실행 이력 목록에서 "이 행이 다른 행과 뭐가 다른지" 구분하려고 — 장애 시나리오 없이 돌렸으면 undefined. */
   failureScenarioCode?: string;
+  /** 18단계: "IAM 역할 차단"일 때 어느 역할을 차단했는지 — 역할이 여러 개인 그래프에서 이력 목록이
+   *  전부 "IAM 역할 차단"으로만 보여 구분이 안 되던 문제를 고치기 위함. 그래프 노드 id라서, 그 노드가
+   *  나중에 삭제되면 더 이상 가리키는 대상이 없을 수 있다. */
+  targetNodeId?: string;
 }

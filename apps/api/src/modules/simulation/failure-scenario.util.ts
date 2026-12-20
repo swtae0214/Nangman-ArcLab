@@ -48,6 +48,10 @@ export interface IamRoleBlockOutcome {
   requestFailureRatioByNodeId: Map<string, number>;
   roleLabel: string | null;
   blockedTargetLabels: string[];
+  /** 실패율 계산에 쓰인 연결선 중 하나라도 callsPerRequest를 직접 입력하지 않아 기본값을 썼던
+   *  컴퓨트 노드 id — 화면에 "기본값으로 계산했어요"를 밝히기 위함(사용자 보고에서 지적된 투명성
+   *  부족 문제). */
+  usedDefaultCallsPerRequestNodeIds: Set<string>;
 }
 
 /**
@@ -68,7 +72,12 @@ export interface IamRoleBlockOutcome {
 export function computeIamRoleBlockFailureRatios(graph: ArchitectureGraph, iamNodeId: string): IamRoleBlockOutcome {
   const iamNode = graph.nodes.find((node) => node.id === iamNodeId && node.type === 'IAM');
   if (!iamNode) {
-    return { requestFailureRatioByNodeId: new Map(), roleLabel: null, blockedTargetLabels: [] };
+    return {
+      requestFailureRatioByNodeId: new Map(),
+      roleLabel: null,
+      blockedTargetLabels: [],
+      usedDefaultCallsPerRequestNodeIds: new Set(),
+    };
   }
 
   const roleInfo = computeIamRoleInfo(graph, iamNodeId);
@@ -76,12 +85,16 @@ export function computeIamRoleBlockFailureRatios(graph: ArchitectureGraph, iamNo
   const edgesById = new Map(graph.edges.map((edge) => [edge.id, edge]));
 
   const requestFailureRatioByNodeId = new Map<string, number>();
+  const usedDefaultCallsPerRequestNodeIds = new Set<string>();
   for (const target of roleInfo.targets) {
     for (const edgeId of target.edgeIds) {
       const edge = edgesById.get(edgeId);
       const sourceNode = edge ? nodesById.get(edge.source) : undefined;
       if (!edge || !sourceNode) continue;
 
+      if (edge.callsPerRequest === undefined) {
+        usedDefaultCallsPerRequestNodeIds.add(edge.source);
+      }
       const rawRatio = edge.callsPerRequest ?? getDefaultCallsPerRequest(sourceNode.type, target.type);
       const edgeRatio = Math.min(1, Math.max(0, rawRatio));
       const existingRatio = requestFailureRatioByNodeId.get(edge.source) ?? 0;
@@ -93,6 +106,7 @@ export function computeIamRoleBlockFailureRatios(graph: ArchitectureGraph, iamNo
     requestFailureRatioByNodeId,
     roleLabel: iamNode.data.label,
     blockedTargetLabels: roleInfo.targets.map((target) => target.label),
+    usedDefaultCallsPerRequestNodeIds,
   };
 }
 
