@@ -123,7 +123,7 @@ function readLiveTransform(container: HTMLElement): { x: number; y: number; zoom
   if (!viewportEl) return null;
   const match = TRANSFORM_PATTERN.exec(viewportEl.style.transform);
   if (!match) return null;
-  return { x: parseFloat(match[1]), y: parseFloat(match[2]), zoom: parseFloat(match[3]) };
+  return { x: Number.parseFloat(match[1]), y: Number.parseFloat(match[2]), zoom: Number.parseFloat(match[3]) };
 }
 
 interface ToolbarStyle {

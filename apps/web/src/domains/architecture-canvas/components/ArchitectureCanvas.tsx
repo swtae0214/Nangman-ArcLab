@@ -717,7 +717,7 @@ const CanvasInner = forwardRef<ArchitectureCanvasHandle, ArchitectureCanvasProps
       selectNodes: (nodeIds: string[]) => {
         selectNodesInternal(nodeIds);
         if (nodeIds.length > 0) {
-          fitView({ nodes: nodeIds.map((id) => ({ id })), duration: 300, padding: 0.3 });
+          void fitView({ nodes: nodeIds.map((id) => ({ id })), duration: 300, padding: 0.3 });
         }
       },
       updateEntryTraffic: (nodeId, patch) => {
