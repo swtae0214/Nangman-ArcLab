@@ -172,7 +172,9 @@ pipeline {
                             env.FAILURE_CATEGORY = 'quality'
                             env.FAILURE_STAGE = 'SonarQube Analysis'
                             env.FAILURE_REASON = 'SonarQube 코드 분석에 실패했습니다.'
-
+                        }
+                        sh 'pnpm test:cov'
+                        script {
                             def scannerHome = tool 'SonarScanner'
                             withSonarQubeEnv('sonarqube') {
                                 sh "${scannerHome}/bin/sonar-scanner"

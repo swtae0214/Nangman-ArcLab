@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
+    "test:cov": "pnpm -r test:cov",
     "test:e2e": "playwright test",
     "db:up": "docker compose up -d db",
     "db:down": "docker compose down"
