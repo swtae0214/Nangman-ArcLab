@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, JetBrains_Mono, Noto_Sans_KR } from "next/font/google";
 import { QueryProvider } from "@/components/query-provider";
+import { siteConfig } from "@/config/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -29,8 +30,16 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Nangman ArchLab",
+  title: `${siteConfig.name} · ${siteConfig.tagline}`,
   description: "고가용성 인프라 아키텍처 학습용 시뮬레이션 서비스",
+  openGraph: {
+    title: siteConfig.name,
+    description: siteConfig.tagline,
+    url: siteConfig.appUrl,
+    siteName: siteConfig.name,
+    locale: "ko_KR",
+    type: "website",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

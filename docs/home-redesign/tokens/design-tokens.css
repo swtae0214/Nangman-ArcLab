@@ -1,0 +1,26 @@
+/* Tailwind v4 (CSS-first) 토큰이에요. app의 globals.css에 맞게 합치세요.
+   규칙: 주황(--color-team)은 "Nangman Infra" 표기에만 써요. 프로젝트의 강조는 모두 --color-accent예요. */
+@theme {
+  --color-bg: #030303;
+  --color-card: #0B0B0B;
+  --color-card-2: #101114;
+  --color-line: rgb(255 255 255 / 0.14);
+  --color-line-strong: rgb(255 255 255 / 0.26);
+  --color-fg: #FAFAFA;
+  --color-fg-sub: #A1A1A1;
+  --color-fg-mute: #737373;
+  --color-accent: #5B9DFF;
+  --color-accent-soft: rgb(91 157 255 / 0.14);
+  --color-team: #F09700;
+  --color-sev-critical: #FF6B6B;
+  --color-sev-warning: #F5B942;
+  --color-sev-info: #8FB4FF;
+
+  --font-sans: var(--font-noto-sans-kr), "Noto Sans KR", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-card: 14px;
+  --radius-btn: 12px;
+  --container: 1200px;
+}
+/* 대비(검은 배경 #030303 기준): accent 7.6:1, fg-sub 8.4:1 이상이에요. 이 색 조합을 바꾸면 4.5:1을 다시 확인하세요. */

@@ -31,6 +31,26 @@
   --color-console-info: #7fb0e0;
   --font-noto-kr: var(--font-noto-sans-kr);
   --font-jetbrains: var(--font-jetbrains-mono);
+
+  /* docs/home-redesign 목업의 Bluprif 랜딩 전용 팔레트. 대시보드/에디터가 쓰는 --color-console-*
+     (그린 강조색)와 겹치면 안 되므로 bp(Bluprif) 접두사로 네임스페이스를 분리한다. */
+  --color-bp-bg: #030303;
+  --color-bp-card: #0b0b0b;
+  --color-bp-card-2: #101114;
+  --color-bp-line: rgb(255 255 255 / 0.14);
+  --color-bp-line-strong: rgb(255 255 255 / 0.26);
+  --color-bp-fg: #fafafa;
+  --color-bp-fg-sub: #a1a1a1;
+  --color-bp-fg-mute: #737373;
+  --color-bp-accent: #5b9dff;
+  --color-bp-accent-soft: rgb(91 157 255 / 0.14);
+  --color-bp-team: #f09700;
+  --color-bp-sev-critical: #ff6b6b;
+  --color-bp-sev-warning: #f5b942;
+  --color-bp-sev-info: #8fb4ff;
+  --radius-bp-card: 14px;
+  --radius-bp-btn: 12px;
+  --container-bp: 1200px;
 }
 
 body {
@@ -66,4 +86,238 @@ body {
 }
 [data-interaction-mode="pan"] .react-flow__pane.dragging {
   cursor: grabbing;
+}
+
+/*
+ * docs/home-redesign/reference/home-mockup.html의 애니메이션을 그대로 옮긴 것 — Tailwind
+ * 유틸리티만으로는 안 되는 keyframes/stagger(entry delay)/SMIL 다이어그램 쪽만 여기 모았다.
+ * 전부 .bp- 접두사라 다른 화면(에디터/대시보드)과 안 겹친다.
+ */
+.bp-cursor-blink {
+  animation: bp-blink 1.1s steps(1) infinite;
+}
+@keyframes bp-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.bp-chip-float {
+  opacity: 0;
+  transform: translateY(8px);
+  animation: bp-pop 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+@keyframes bp-pop {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.bp-dia .bp-node rect.bp-node-box {
+  fill: #13151a;
+  stroke: #394252;
+  stroke-width: 1.3;
+  transition:
+    stroke 0.4s,
+    filter 0.4s;
+}
+.bp-dia .bp-node text {
+  fill: #e8ebf0;
+  font: 700 11px var(--font-noto-kr, sans-serif);
+  text-anchor: middle;
+}
+.bp-dia .bp-node .bp-node-sub {
+  fill: #7e8794;
+  font: 400 9px var(--font-jetbrains, monospace);
+}
+.bp-dia .bp-price {
+  font: 700 10px var(--font-jetbrains, monospace);
+  fill: var(--color-bp-accent);
+  text-anchor: middle;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.bp-dia .bp-halo {
+  fill: none;
+  stroke: var(--color-bp-sev-warning);
+  stroke-width: 2;
+  opacity: 0;
+}
+.bp-dia .bp-req {
+  fill: var(--color-bp-accent);
+  filter: drop-shadow(0 0 5px rgb(91 157 255 / 0.9));
+  opacity: 0;
+}
+.bp-dia .bp-warnlbl {
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.bp-dia .bp-warnlbl rect {
+  fill: #2a1f08;
+  stroke: var(--color-bp-sev-warning);
+  stroke-width: 1;
+}
+.bp-dia .bp-warnlbl text {
+  fill: var(--color-bp-sev-warning);
+  font: 700 10px var(--font-noto-kr, sans-serif);
+}
+
+/* 히어로 다이어그램: 등장할 때 한 번 노드/엣지가 순서대로 그려진다. */
+.bp-dia-intro .bp-node {
+  opacity: 0;
+  animation: bp-node-in 0.55s ease forwards;
+  animation-delay: calc(var(--o) * 0.16s + 0.2s);
+}
+.bp-dia-intro .bp-edge {
+  stroke-dasharray: var(--len, 160);
+  stroke-dashoffset: var(--len, 160);
+  animation: bp-edge-draw 0.8s ease forwards;
+  animation-delay: calc(var(--o) * 0.16s + 0.5s);
+}
+.bp-dia-intro .bp-edge.bp-edge-dash {
+  stroke-dasharray: 4 4;
+  stroke-dashoffset: 0;
+  opacity: 0;
+  animation: bp-node-in 0.6s ease forwards;
+  animation-delay: 1.8s;
+}
+.bp-dia-intro .bp-grp,
+.bp-dia-intro .bp-grplbl {
+  opacity: 0;
+  animation: bp-node-in 0.8s ease forwards;
+  animation-delay: 1.1s;
+}
+@keyframes bp-node-in {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes bp-edge-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.bp-dia-intro .bp-req {
+  opacity: 1;
+}
+
+/* 스크롤리 무대 다이어그램: 화면에 들어오면 한 번 그려지고(.bp-drawn), 단계(data-step)에 따라
+   가격표/요청 점/경고가 켜진다. */
+.bp-stage-dia .bp-node {
+  opacity: 0;
+  transition: opacity 0.5s calc(var(--o) * 0.12s);
+}
+.bp-stage-dia .bp-edge {
+  stroke-dasharray: var(--len, 160);
+  stroke-dashoffset: var(--len, 160);
+  transition: stroke-dashoffset 0.8s calc(var(--o) * 0.12s + 0.3s);
+}
+.bp-stage-dia .bp-grp,
+.bp-stage-dia .bp-grplbl {
+  opacity: 0;
+  transition: opacity 0.8s 0.9s;
+}
+.bp-stage-dia.bp-drawn .bp-node {
+  opacity: 1;
+}
+.bp-stage-dia.bp-drawn .bp-edge {
+  stroke-dashoffset: 0;
+}
+.bp-stage-dia.bp-drawn .bp-grp,
+.bp-stage-dia.bp-drawn .bp-grplbl {
+  opacity: 1;
+}
+.bp-stage-dia[data-step="1"] .bp-price,
+.bp-stage-dia[data-step="2"] .bp-price {
+  opacity: 1;
+}
+.bp-stage-dia[data-step="2"] .bp-req {
+  opacity: 1;
+}
+.bp-stage-dia[data-step="3"] .bp-halo {
+  opacity: 1;
+  animation: bp-halo 1.6s ease-in-out infinite;
+}
+.bp-stage-dia[data-step="3"] .bp-warnlbl {
+  opacity: 1;
+}
+@keyframes bp-halo {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* 항해 배너: 단어가 하나씩 밝아지고, "낭만"만 주황색. */
+.bp-voyage-word {
+  color: #3b3b3b;
+  transition: color 0.35s;
+}
+.bp-voyage-word.bp-on {
+  color: var(--color-bp-fg);
+}
+.bp-voyage-word.bp-team.bp-on {
+  color: var(--color-bp-team);
+}
+.bp-wave-svg {
+  animation: bp-drift 22s linear infinite;
+}
+@keyframes bp-drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* reveal(등장 시 아래→위로 살짝 떠오름) */
+.bp-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--bp-reveal-delay, 0s);
+}
+.bp-reveal.bp-in {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-cursor-blink,
+  .bp-wave-svg {
+    animation: none !important;
+  }
+  .bp-chip-float,
+  .bp-reveal,
+  .bp-dia-intro .bp-node {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .bp-dia-intro .bp-edge {
+    stroke-dashoffset: 0 !important;
+  }
+  .bp-dia-intro .bp-grp,
+  .bp-dia-intro .bp-grplbl {
+    opacity: 1 !important;
+  }
+  .bp-stage-dia .bp-node,
+  .bp-stage-dia.bp-drawn .bp-node {
+    opacity: 1;
+  }
+  .bp-stage-dia .bp-edge,
+  .bp-stage-dia.bp-drawn .bp-edge {
+    stroke-dashoffset: 0;
+  }
+  .bp-stage-dia .bp-grp,
+  .bp-stage-dia .bp-grplbl,
+  .bp-stage-dia.bp-drawn .bp-grp,
+  .bp-stage-dia.bp-drawn .bp-grplbl {
+    opacity: 1;
+  }
+  .bp-voyage-word {
+    color: var(--color-bp-fg);
+  }
+  .bp-voyage-word.bp-team {
+    color: var(--color-bp-team);
+  }
 }
