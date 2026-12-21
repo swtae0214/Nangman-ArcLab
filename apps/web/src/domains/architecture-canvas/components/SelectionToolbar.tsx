@@ -276,7 +276,7 @@ export function SelectionToolbar({
 
   // 선택이 바뀌면(다른 노드를 고르면) 열려 있던 메뉴는 다시 접어서 시작한다.
   const selectionSignature = [...selectedNodes.map((node) => node.id), ...selectedEdges.map((edge) => edge.id)]
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .join(",");
   const [prevSignature, setPrevSignature] = useState(selectionSignature);
   if (prevSignature !== selectionSignature) {
