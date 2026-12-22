@@ -1,14 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import type { ArchitectureDashboardSummary, ComponentPresetCatalogItem } from "@nangman/shared-types";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { shareArchitecture } from "@/lib/api";
 import { formatRelativeTimeKo } from "@/lib/format-relative-time";
-import { useDuplicateArchitecture, useRenameArchitecture } from "@/lib/use-architectures";
 import { summarizeDesignCost } from "../dashboard-cost";
 import { countDesignSeverities, isSampleDesign } from "../dashboard-filters";
+import { useArchitectureCardActions } from "../hooks/use-architecture-card-actions";
 import { ArchitectureCardMenu } from "./ArchitectureCardMenu";
 import { RenameArchitectureDialog } from "./RenameArchitectureDialog";
 import { SelectionCheckbox } from "./SelectionCheckbox";
@@ -37,26 +34,8 @@ function DesignRow({
 }) {
   const { critCount, warnCount, infoCount } = countDesignSeverities(architecture);
   const cost = summarizeDesignCost(architecture.graph, presets);
-  const [isRenaming, setIsRenaming] = useState(false);
-  const href = `/architectures/${architecture.id}`;
-
-  const queryClient = useQueryClient();
-  const renameArchitecture = useRenameArchitecture();
-  const duplicateArchitecture = useDuplicateArchitecture();
-  const copyShareLink = useMutation({
-    mutationFn: () => shareArchitecture(architecture.id),
-    onSuccess: (result) => {
-      void navigator.clipboard.writeText(result.shareUrl);
-      void queryClient.invalidateQueries({ queryKey: ["architectures"] });
-    },
-  });
-  const handleCopyShareLink = () => {
-    if (architecture.isPublic && architecture.shareToken) {
-      void navigator.clipboard.writeText(`${window.location.origin}/shared/${architecture.shareToken}`);
-      return;
-    }
-    copyShareLink.mutate();
-  };
+  const { href, isRenaming, setIsRenaming, renameArchitecture, duplicateArchitecture, handleCopyShareLink } =
+    useArchitectureCardActions(architecture);
 
   return (
     <div

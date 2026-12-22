@@ -1,15 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import type { ArchitectureDashboardSummary, ComponentPresetCatalogItem, RuleSeverity } from "@nangman/shared-types";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { shareArchitecture } from "@/lib/api";
 import { formatRelativeTimeKo } from "@/lib/format-relative-time";
 import { SEVERITY_LABEL } from "@/lib/severity-colors";
-import { useDuplicateArchitecture, useRenameArchitecture } from "@/lib/use-architectures";
 import { summarizeDesignCost } from "../dashboard-cost";
 import { isSampleDesign } from "../dashboard-filters";
+import { useArchitectureCardActions } from "../hooks/use-architecture-card-actions";
 import { ArchitectureCardMenu } from "./ArchitectureCardMenu";
 import { ArchitecturePreview } from "./ArchitecturePreview";
 import { RenameArchitectureDialog } from "./RenameArchitectureDialog";
@@ -34,27 +31,9 @@ interface DesignDetailPanelProps {
 
 /** 목록+상세(split) 보기의 오른쪽 상세 패널 — 미리보기, 비용, 확인할 점 목록, 이름 바꾸기/캔버스 열기. */
 export function DesignDetailPanel({ architecture, presets, onDeleteRequest }: DesignDetailPanelProps) {
-  const [isRenaming, setIsRenaming] = useState(false);
   const cost = summarizeDesignCost(architecture.graph, presets);
-  const href = `/architectures/${architecture.id}`;
-
-  const queryClient = useQueryClient();
-  const renameArchitecture = useRenameArchitecture();
-  const duplicateArchitecture = useDuplicateArchitecture();
-  const copyShareLink = useMutation({
-    mutationFn: () => shareArchitecture(architecture.id),
-    onSuccess: (result) => {
-      void navigator.clipboard.writeText(result.shareUrl);
-      void queryClient.invalidateQueries({ queryKey: ["architectures"] });
-    },
-  });
-  const handleCopyShareLink = () => {
-    if (architecture.isPublic && architecture.shareToken) {
-      void navigator.clipboard.writeText(`${window.location.origin}/shared/${architecture.shareToken}`);
-      return;
-    }
-    copyShareLink.mutate();
-  };
+  const { href, isRenaming, setIsRenaming, renameArchitecture, duplicateArchitecture, handleCopyShareLink } =
+    useArchitectureCardActions(architecture);
 
   return (
     <div className="sticky top-6 rounded-[var(--radius-dash-panel)] border border-dash-line bg-dash-panel">

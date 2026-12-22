@@ -6,7 +6,9 @@ export default defineConfig({
   plugins: [tsconfigPaths()],
   test: {
     globals: true,
-    include: ["src/**/*.spec.ts"],
+    environment: "jsdom",
+    setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.spec.ts", "src/**/*.spec.tsx"],
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],
