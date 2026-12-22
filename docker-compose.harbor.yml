@@ -26,6 +26,11 @@ services:
     restart: unless-stopped
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      # Harbor는 프라이빗 레지스트리라 Watchtower가 이미지를 pull하려면 로그인 정보가 필요하다.
+      # Watchtower는 기본적으로 /config.json에서 그 정보를 찾으므로, 호스트에서 미리
+      # `docker login harbor.nangman.cloud`를 해서 만들어 둔 설정 파일을 그대로 읽기 전용으로 넣어준다.
+      # 이게 없으면 "pull access denied ... no basic auth credentials" 에러로 계속 조용히 실패한다.
+      - /root/.docker/config.json:/config.json:ro
     environment:
       # Watchtower의 내장 Docker 클라이언트가 너무 오래된 API 버전(1.25)으로 협상을 시도하다
       # "client version 1.25 is too old" 에러로 재시작 루프에 빠지는 알려진 호환성 문제가 있다 —
