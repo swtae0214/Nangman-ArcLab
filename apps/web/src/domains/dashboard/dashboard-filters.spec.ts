@@ -25,6 +25,41 @@ function design(overrides: Partial<ArchitectureDashboardSummary> & { id: string;
   };
 }
 
+// filterDesigns와 countDesignsByFilter 두 describe 블록이 "심각/경고/정보 위반이 하나씩
+// 있는 설계" 픽스처를 거의 똑같이 만들던 걸(SonarQube 중복 코드 지적, 2026-12-22) 여기로
+// 한 번만 뽑아서 공유한다.
+const CRIT_DESIGN = design({
+  id: "1",
+  name: "심각있음",
+  validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "CRITICAL", failedRules: [{ ruleCode: "X", name: "x", severity: "CRITICAL" }] },
+});
+const WARN_DESIGN = design({
+  id: "2",
+  name: "경고만",
+  validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "WARNING", failedRules: [{ ruleCode: "Y", name: "y", severity: "WARNING" }] },
+});
+const INFO_DESIGN = design({
+  id: "3",
+  name: "정보만",
+  validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "INFO", failedRules: [{ ruleCode: "Z", name: "z", severity: "INFO" }] },
+});
+// 심각+정보가 같이 있는 설계 — worstSeverity는 CRITICAL이지만, "정보" 필터에서도 찾을 수 있어야 한다.
+const CRIT_AND_INFO_DESIGN = design({
+  id: "4",
+  name: "심각과정보",
+  validation: {
+    passed: false,
+    totalCount: 5,
+    failedCount: 2,
+    worstSeverity: "CRITICAL",
+    failedRules: [
+      { ruleCode: "X", name: "x", severity: "CRITICAL" },
+      { ruleCode: "Z", name: "z", severity: "INFO" },
+    ],
+  },
+});
+const CLEAN_DESIGN = design({ id: "5", name: "문제없음" });
+
 describe("countDesignSeverities", () => {
   it("failedRules를 severity별로 센다", () => {
     const d = design({
@@ -47,80 +82,30 @@ describe("countDesignSeverities", () => {
 });
 
 describe("filterDesigns", () => {
-  const crit = design({
-    id: "1",
-    name: "심각있음",
-    validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "CRITICAL", failedRules: [{ ruleCode: "X", name: "x", severity: "CRITICAL" }] },
-  });
-  const warn = design({
-    id: "2",
-    name: "경고만",
-    validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "WARNING", failedRules: [{ ruleCode: "Y", name: "y", severity: "WARNING" }] },
-  });
-  const info = design({
-    id: "3",
-    name: "정보만",
-    validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "INFO", failedRules: [{ ruleCode: "Z", name: "z", severity: "INFO" }] },
-  });
-  // 심각+정보가 같이 있는 설계 — worstSeverity는 CRITICAL이지만, "정보" 필터에서도 찾을 수 있어야 한다.
-  const critAndInfo = design({
-    id: "4",
-    name: "심각과정보",
-    validation: {
-      passed: false,
-      totalCount: 5,
-      failedCount: 2,
-      worstSeverity: "CRITICAL",
-      failedRules: [
-        { ruleCode: "X", name: "x", severity: "CRITICAL" },
-        { ruleCode: "Z", name: "z", severity: "INFO" },
-      ],
-    },
-  });
-  const all = [crit, warn, info, critAndInfo];
+  const all = [CRIT_DESIGN, WARN_DESIGN, INFO_DESIGN, CRIT_AND_INFO_DESIGN];
 
   it("filter: CRITICAL은 심각 위반이 하나라도 있는 것", () => {
-    expect(filterDesigns(all, "", "CRITICAL")).toEqual([crit, critAndInfo]);
+    expect(filterDesigns(all, "", "CRITICAL")).toEqual([CRIT_DESIGN, CRIT_AND_INFO_DESIGN]);
   });
   it("filter: WARNING은 경고 위반이 하나라도 있는 것", () => {
-    expect(filterDesigns(all, "", "WARNING")).toEqual([warn]);
+    expect(filterDesigns(all, "", "WARNING")).toEqual([WARN_DESIGN]);
   });
   it("filter: INFO는 정보 위반이 하나라도 있는 것 — worstSeverity가 더 심각해도(CRITICAL 등) 포함된다", () => {
-    expect(filterDesigns(all, "", "INFO")).toEqual([info, critAndInfo]);
+    expect(filterDesigns(all, "", "INFO")).toEqual([INFO_DESIGN, CRIT_AND_INFO_DESIGN]);
   });
   it("검색어로 이름을 대소문자 구분 없이 걸러낸다", () => {
-    expect(filterDesigns(all, "심각", "all")).toEqual([crit, critAndInfo]);
+    expect(filterDesigns(all, "심각", "all")).toEqual([CRIT_DESIGN, CRIT_AND_INFO_DESIGN]);
   });
 });
 
 describe("countDesignsByFilter", () => {
   it("전체/심각/경고/정보 개수를 심각도별 멤버십 기준으로 센다(하나의 설계가 여러 칸에 같이 잡힐 수 있다)", () => {
-    const crit = design({
-      id: "1",
-      name: "심각있음",
-      validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "CRITICAL", failedRules: [{ ruleCode: "X", name: "x", severity: "CRITICAL" }] },
+    expect(countDesignsByFilter([CRIT_DESIGN, WARN_DESIGN, CRIT_AND_INFO_DESIGN, CLEAN_DESIGN])).toEqual({
+      all: 4,
+      CRITICAL: 2,
+      WARNING: 1,
+      INFO: 1,
     });
-    const warn = design({
-      id: "2",
-      name: "경고만",
-      validation: { passed: false, totalCount: 5, failedCount: 1, worstSeverity: "WARNING", failedRules: [{ ruleCode: "Y", name: "y", severity: "WARNING" }] },
-    });
-    const critAndInfo = design({
-      id: "3",
-      name: "심각과정보",
-      validation: {
-        passed: false,
-        totalCount: 5,
-        failedCount: 2,
-        worstSeverity: "CRITICAL",
-        failedRules: [
-          { ruleCode: "X", name: "x", severity: "CRITICAL" },
-          { ruleCode: "Z", name: "z", severity: "INFO" },
-        ],
-      },
-    });
-    const clean = design({ id: "4", name: "문제없음" });
-    expect(countDesignsByFilter([crit, warn, critAndInfo, clean])).toEqual({ all: 4, CRITICAL: 2, WARNING: 1, INFO: 1 });
   });
 });
 

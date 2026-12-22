@@ -1,10 +1,77 @@
-import type { ArchitectureGraph } from "@nangman/shared-types";
+import type { ArchitectureGraph, GraphNode } from "@nangman/shared-types";
 
 export interface SampleArchitecture {
   /** "샘플 " 접두사는 isSampleDesign()이 샘플 여부를 판단하는 기준이라, 이름을 바꾸면 안 된다. */
   name: string;
   description: string;
   graph: ArchitectureGraph;
+}
+
+interface AzComputeSpec {
+  id: string;
+  type: "WEB_SERVER" | "FARGATE";
+  label: string;
+  logicalGroupId: string;
+}
+
+/**
+ * VPC 안의 가용영역 하나(AZ) — Public Subnet(로드밸런서) + Private Subnet(컴퓨트)를 만든다.
+ * 3-Tier/컨테이너 샘플 둘 다 AZ 2개씩 똑같은 모양으로 쓰여서(SonarQube 중복 코드 지적, 2026-12-22)
+ * 이 함수로 뽑았다 — index로 좌우 배치(x좌표)와 id/라벨 번호를 정한다.
+ */
+function buildAvailabilityZoneNodes(index: 1 | 2, compute: AzComputeSpec): GraphNode[] {
+  const azId = `az${index}`;
+  const pubsubId = `pubsub${index}`;
+  const privsubId = `privsub${index}`;
+  const albId = `alb${index}`;
+  const x = index === 1 ? 20 : 230;
+
+  return [
+    {
+      id: azId,
+      type: "AVAILABILITY_ZONE",
+      position: { x, y: 20 },
+      parentId: "vpc",
+      width: 190,
+      height: 320,
+      data: { label: index === 1 ? "AZ-a" : "AZ-b" },
+    },
+    {
+      id: pubsubId,
+      type: "PUBLIC_SUBNET",
+      position: { x: 20, y: 20 },
+      parentId: azId,
+      width: 150,
+      height: 130,
+      data: { label: "Public Subnet" },
+    },
+    { id: albId, type: "LOAD_BALANCER", position: { x: 20, y: 20 }, parentId: pubsubId, data: { label: `로드밸런서 ${index}` } },
+    {
+      id: privsubId,
+      type: "PRIVATE_SUBNET",
+      position: { x: 20, y: 170 },
+      parentId: azId,
+      width: 150,
+      height: 130,
+      data: { label: "Private Subnet" },
+    },
+    {
+      id: compute.id,
+      type: compute.type,
+      position: { x: 20, y: 20 },
+      parentId: privsubId,
+      logicalGroupId: compute.logicalGroupId,
+      data: { label: compute.label },
+    },
+  ];
+}
+
+/** AWS Cloud > VPC 박스 2개 — 그 안에 buildAvailabilityZoneNodes()로 만든 AZ들이 들어간다. */
+function buildAwsCloudAndVpcNodes(): GraphNode[] {
+  return [
+    { id: "aws_cloud", type: "AWS_CLOUD", position: { x: 400, y: 0 }, width: 510, height: 580, data: { label: "AWS Cloud" } },
+    { id: "vpc", type: "VPC", position: { x: 30, y: 40 }, parentId: "aws_cloud", width: 450, height: 510, data: { label: "VPC" } },
+  ];
 }
 
 /**
@@ -36,101 +103,10 @@ export const SAMPLE_ARCHITECTURES: readonly SampleArchitecture[] = [
         { id: "user", type: "USER", position: { x: 0, y: 300 }, data: { label: "사용자" } },
         { id: "cdn", type: "CDN", position: { x: 160, y: 300 }, data: { label: "CDN" } },
         { id: "waf", type: "WAF", position: { x: 320, y: 300 }, data: { label: "WAF" } },
-        {
-          id: "aws_cloud",
-          type: "AWS_CLOUD",
-          position: { x: 400, y: 0 },
-          width: 510,
-          height: 580,
-          data: { label: "AWS Cloud" },
-        },
-        {
-          id: "vpc",
-          type: "VPC",
-          position: { x: 30, y: 40 },
-          parentId: "aws_cloud",
-          width: 450,
-          height: 510,
-          data: { label: "VPC" },
-        },
-        {
-          id: "az1",
-          type: "AVAILABILITY_ZONE",
-          position: { x: 20, y: 20 },
-          parentId: "vpc",
-          width: 190,
-          height: 320,
-          data: { label: "AZ-a" },
-        },
-        {
-          id: "pubsub1",
-          type: "PUBLIC_SUBNET",
-          position: { x: 20, y: 20 },
-          parentId: "az1",
-          width: 150,
-          height: 130,
-          data: { label: "Public Subnet" },
-        },
-        { id: "alb1", type: "LOAD_BALANCER", position: { x: 20, y: 20 }, parentId: "pubsub1", data: { label: "로드밸런서 1" } },
-        {
-          id: "privsub1",
-          type: "PRIVATE_SUBNET",
-          position: { x: 20, y: 170 },
-          parentId: "az1",
-          width: 150,
-          height: 130,
-          data: { label: "Private Subnet" },
-        },
-        {
-          id: "web1",
-          type: "WEB_SERVER",
-          position: { x: 20, y: 20 },
-          parentId: "privsub1",
-          logicalGroupId: "asg",
-          data: { label: "웹 서버 1" },
-        },
-        {
-          id: "az2",
-          type: "AVAILABILITY_ZONE",
-          position: { x: 230, y: 20 },
-          parentId: "vpc",
-          width: 190,
-          height: 320,
-          data: { label: "AZ-b" },
-        },
-        {
-          id: "pubsub2",
-          type: "PUBLIC_SUBNET",
-          position: { x: 20, y: 20 },
-          parentId: "az2",
-          width: 150,
-          height: 130,
-          data: { label: "Public Subnet" },
-        },
-        { id: "alb2", type: "LOAD_BALANCER", position: { x: 20, y: 20 }, parentId: "pubsub2", data: { label: "로드밸런서 2" } },
-        {
-          id: "privsub2",
-          type: "PRIVATE_SUBNET",
-          position: { x: 20, y: 170 },
-          parentId: "az2",
-          width: 150,
-          height: 130,
-          data: { label: "Private Subnet" },
-        },
-        {
-          id: "web2",
-          type: "WEB_SERVER",
-          position: { x: 20, y: 20 },
-          parentId: "privsub2",
-          logicalGroupId: "asg",
-          data: { label: "웹 서버 2" },
-        },
-        {
-          id: "asg",
-          type: "AUTO_SCALING_GROUP",
-          position: { x: 900, y: 900 },
-          data: { label: "Auto Scaling Group" },
-        },
+        ...buildAwsCloudAndVpcNodes(),
+        ...buildAvailabilityZoneNodes(1, { id: "web1", type: "WEB_SERVER", label: "웹 서버 1", logicalGroupId: "asg" }),
+        ...buildAvailabilityZoneNodes(2, { id: "web2", type: "WEB_SERVER", label: "웹 서버 2", logicalGroupId: "asg" }),
+        { id: "asg", type: "AUTO_SCALING_GROUP", position: { x: 900, y: 900 }, data: { label: "Auto Scaling Group" } },
         {
           id: "multiaz_group",
           type: "MULTI_AZ_GROUP",
@@ -179,95 +155,9 @@ export const SAMPLE_ARCHITECTURES: readonly SampleArchitecture[] = [
       nodes: [
         { id: "user", type: "USER", position: { x: 0, y: 300 }, data: { label: "사용자" } },
         { id: "waf", type: "WAF", position: { x: 0, y: 480 }, data: { label: "WAF" } },
-        {
-          id: "aws_cloud",
-          type: "AWS_CLOUD",
-          position: { x: 400, y: 0 },
-          width: 510,
-          height: 580,
-          data: { label: "AWS Cloud" },
-        },
-        {
-          id: "vpc",
-          type: "VPC",
-          position: { x: 30, y: 40 },
-          parentId: "aws_cloud",
-          width: 450,
-          height: 510,
-          data: { label: "VPC" },
-        },
-        {
-          id: "az1",
-          type: "AVAILABILITY_ZONE",
-          position: { x: 20, y: 20 },
-          parentId: "vpc",
-          width: 190,
-          height: 320,
-          data: { label: "AZ-a" },
-        },
-        {
-          id: "pubsub1",
-          type: "PUBLIC_SUBNET",
-          position: { x: 20, y: 20 },
-          parentId: "az1",
-          width: 150,
-          height: 130,
-          data: { label: "Public Subnet" },
-        },
-        { id: "alb1", type: "LOAD_BALANCER", position: { x: 20, y: 20 }, parentId: "pubsub1", data: { label: "로드밸런서 1" } },
-        {
-          id: "privsub1",
-          type: "PRIVATE_SUBNET",
-          position: { x: 20, y: 170 },
-          parentId: "az1",
-          width: 150,
-          height: 130,
-          data: { label: "Private Subnet" },
-        },
-        {
-          id: "fargate1",
-          type: "FARGATE",
-          position: { x: 20, y: 20 },
-          parentId: "privsub1",
-          logicalGroupId: "ecs",
-          data: { label: "Fargate 태스크 1" },
-        },
-        {
-          id: "az2",
-          type: "AVAILABILITY_ZONE",
-          position: { x: 230, y: 20 },
-          parentId: "vpc",
-          width: 190,
-          height: 320,
-          data: { label: "AZ-b" },
-        },
-        {
-          id: "pubsub2",
-          type: "PUBLIC_SUBNET",
-          position: { x: 20, y: 20 },
-          parentId: "az2",
-          width: 150,
-          height: 130,
-          data: { label: "Public Subnet" },
-        },
-        { id: "alb2", type: "LOAD_BALANCER", position: { x: 20, y: 20 }, parentId: "pubsub2", data: { label: "로드밸런서 2" } },
-        {
-          id: "privsub2",
-          type: "PRIVATE_SUBNET",
-          position: { x: 20, y: 170 },
-          parentId: "az2",
-          width: 150,
-          height: 130,
-          data: { label: "Private Subnet" },
-        },
-        {
-          id: "fargate2",
-          type: "FARGATE",
-          position: { x: 20, y: 20 },
-          parentId: "privsub2",
-          logicalGroupId: "ecs",
-          data: { label: "Fargate 태스크 2" },
-        },
+        ...buildAwsCloudAndVpcNodes(),
+        ...buildAvailabilityZoneNodes(1, { id: "fargate1", type: "FARGATE", label: "Fargate 태스크 1", logicalGroupId: "ecs" }),
+        ...buildAvailabilityZoneNodes(2, { id: "fargate2", type: "FARGATE", label: "Fargate 태스크 2", logicalGroupId: "ecs" }),
         { id: "ecs", type: "ECS_SERVICE", position: { x: 900, y: 900 }, data: { label: "ECS 서비스" } },
         {
           id: "multiaz_group",
