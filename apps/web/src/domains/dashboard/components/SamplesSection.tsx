@@ -19,7 +19,7 @@ interface SamplesSectionProps {
 }
 
 /** docs/dashboard-redesign 목업의 "샘플로 시작하기" — 샘플을 누르면 그 그래프로 새 설계를 만들고 바로 연다. */
-export function SamplesSection({ existingDesigns }: SamplesSectionProps) {
+export function SamplesSection({ existingDesigns }: Readonly<SamplesSectionProps>) {
   const router = useRouter();
   const createArchitecture = useCreateArchitecture();
   const { start: handleStartTutorial, isStarting: isStartingTutorial } = useStartTutorial();

@@ -10,7 +10,7 @@ interface SelectionCheckboxProps {
 
 /** 20px 둥근 사각형 체크박스 — 네이티브 input의 기본 모양이 대시보드 디자인과 안 어울려서,
  * 선택되면 accent 색으로 채우고 체크 아이콘을 그리는 커스텀 모양으로 대신한다. */
-export function SelectionCheckbox({ checked, mixed = false, label, onChange }: SelectionCheckboxProps) {
+export function SelectionCheckbox({ checked, mixed = false, label, onChange }: Readonly<SelectionCheckboxProps>) {
   return (
     <button
       type="button"

@@ -92,7 +92,7 @@ const COST_BARS_FILLED = 8;
 const COST_BARS_TOTAL = 10;
 const COST_BAR_KEYS = Array.from({ length: COST_BARS_TOTAL }, (_, index) => `cost-bar-${index}`);
 
-function CostRow({ label, value, active, reducedMotion }: { label: string; value: number; active: boolean; reducedMotion: boolean }) {
+function CostRow({ label, value, active, reducedMotion }: Readonly<{ label: string; value: number; active: boolean; reducedMotion: boolean }>) {
   const amount = useCountUp(value, active, reducedMotion);
   return (
     <div className="flex items-center justify-between gap-2.5 font-jetbrains text-xs leading-7 text-bp-fg-sub">
@@ -102,7 +102,7 @@ function CostRow({ label, value, active, reducedMotion }: { label: string; value
   );
 }
 
-function SimStat({ label, value, decimals, unit, active, reducedMotion }: { label: string; value: number; decimals: number; unit: string; active: boolean; reducedMotion: boolean }) {
+function SimStat({ label, value, decimals, unit, active, reducedMotion }: Readonly<{ label: string; value: number; decimals: number; unit: string; active: boolean; reducedMotion: boolean }>) {
   const amount = useCountUp(value, active, reducedMotion, 1000);
   return (
     <div className="mb-4">
@@ -115,7 +115,7 @@ function SimStat({ label, value, decimals, unit, active, reducedMotion }: { labe
   );
 }
 
-export function Scrollytelling({ reducedMotion }: { reducedMotion: boolean }) {
+export function Scrollytelling({ reducedMotion }: Readonly<{ reducedMotion: boolean }>) {
   const { gridRef, stageRef, stepHeadingRefs, step, drawn } = useScrollyStep(STEPS.length);
   const stageCenterTop = useStageCenterStyle(stageRef);
   const { ref: eyebrowRef, inView: eyebrowInView } = useReveal<HTMLDivElement>();
@@ -255,7 +255,7 @@ export function Scrollytelling({ reducedMotion }: { reducedMotion: boolean }) {
   );
 }
 
-function CostTotal({ active, reducedMotion }: { active: boolean; reducedMotion: boolean }) {
+function CostTotal({ active, reducedMotion }: Readonly<{ active: boolean; reducedMotion: boolean }>) {
   const total = useCountUp(COST_TOTAL, active, reducedMotion, 1000);
   return <span className="font-jetbrains">${total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>;
 }

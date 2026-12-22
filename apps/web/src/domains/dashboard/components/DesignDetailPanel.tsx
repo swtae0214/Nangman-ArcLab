@@ -30,7 +30,7 @@ interface DesignDetailPanelProps {
 }
 
 /** 목록+상세(split) 보기의 오른쪽 상세 패널 — 미리보기, 비용, 확인할 점 목록, 이름 바꾸기/캔버스 열기. */
-export function DesignDetailPanel({ architecture, presets, onDeleteRequest }: DesignDetailPanelProps) {
+export function DesignDetailPanel({ architecture, presets, onDeleteRequest }: Readonly<DesignDetailPanelProps>) {
   const cost = summarizeDesignCost(architecture.graph, presets);
   const { href, isRenaming, setIsRenaming, renameArchitecture, duplicateArchitecture, handleCopyShareLink } =
     useArchitectureCardActions(architecture);

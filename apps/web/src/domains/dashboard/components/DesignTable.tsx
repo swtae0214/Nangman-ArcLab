@@ -25,14 +25,14 @@ function DesignRow({
   isSelected,
   onToggleSelect,
   onDeleteRequest,
-}: {
+}: Readonly<{
   architecture: ArchitectureDashboardSummary;
   presets: ComponentPresetCatalogItem[];
   isSelectionMode: boolean;
   isSelected: boolean;
   onToggleSelect: (id: string) => void;
   onDeleteRequest: (architecture: ArchitectureDashboardSummary) => void;
-}) {
+}>) {
   const { critCount, warnCount, infoCount } = countDesignSeverities(architecture);
   const cost = summarizeDesignCost(architecture.graph, presets);
   const { href, isRenaming, setIsRenaming, renameArchitecture, duplicateArchitecture, handleCopyShareLink } =
@@ -152,7 +152,7 @@ export function DesignTable({
   onToggleSelect,
   onToggleSelectAll,
   onDeleteRequest,
-}: DesignTableProps) {
+}: Readonly<DesignTableProps>) {
   const allSelected = architectures.length > 0 && architectures.every((architecture) => selectedIds.has(architecture.id));
   const someSelected = !allSelected && architectures.some((architecture) => selectedIds.has(architecture.id));
 

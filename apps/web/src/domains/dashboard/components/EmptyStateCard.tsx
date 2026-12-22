@@ -16,7 +16,7 @@ interface EmptyStateCardProps {
 }
 
 /** docs/dashboard-redesign 목업의 빈 상태(설계 0개) — 빈 캔버스로 시작 / 샘플 불러오기 + 3단계 안내. */
-export function EmptyStateCard({ onStartBlank, onLoadSample, isLoadingSample, loadSampleErrorMessage }: EmptyStateCardProps) {
+export function EmptyStateCard({ onStartBlank, onLoadSample, isLoadingSample, loadSampleErrorMessage }: Readonly<EmptyStateCardProps>) {
   const firstSample = SAMPLE_ARCHITECTURES[0]!;
 
   return (

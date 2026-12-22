@@ -30,7 +30,7 @@ interface DesignsToolbarProps {
 }
 
 /** docs/dashboard-redesign 목업의 도구 줄 — 필터 칩 / 보기 전환(목록+상세·표) / 정렬. */
-export function DesignsToolbar({ counts, filter, onFilterChange, view, onViewChange, sort, onSortChange }: DesignsToolbarProps) {
+export function DesignsToolbar({ counts, filter, onFilterChange, view, onViewChange, sort, onSortChange }: Readonly<DesignsToolbarProps>) {
   return (
     <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
       <div role="group" aria-label="필터" className="flex flex-wrap gap-2">

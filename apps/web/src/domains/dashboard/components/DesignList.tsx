@@ -16,7 +16,7 @@ function DesignListRow({
   onToggleCheck,
   onSelectDetail,
   onOpen,
-}: {
+}: Readonly<{
   architecture: ArchitectureDashboardSummary;
   presets: ComponentPresetCatalogItem[];
   isSelectionMode: boolean;
@@ -25,7 +25,7 @@ function DesignListRow({
   onToggleCheck: (id: string) => void;
   onSelectDetail: (id: string) => void;
   onOpen: (id: string) => void;
-}) {
+}>) {
   const { critCount, warnCount, infoCount } = countDesignSeverities(architecture);
   const cost = summarizeDesignCost(architecture.graph, presets);
 
@@ -91,7 +91,7 @@ export function DesignList({
   onSelectDetail,
   onOpen,
   onStartBlank,
-}: DesignListProps) {
+}: Readonly<DesignListProps>) {
   return (
     <div role="listbox" aria-label="내 설계 목록" className="rounded-[var(--radius-dash-card)] border border-dash-line bg-dash-card">
       {architectures.map((architecture) => (

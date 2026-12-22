@@ -62,7 +62,7 @@ interface ArchitectureDiagramProps {
   idPrefix: string;
 }
 
-export function ArchitectureDiagram({ variant, step = 0, drawn = false, reducedMotion, idPrefix }: ArchitectureDiagramProps) {
+export function ArchitectureDiagram({ variant, step = 0, drawn = false, reducedMotion, idPrefix }: Readonly<ArchitectureDiagramProps>) {
   const showRequestDots = !reducedMotion && (variant === "intro" || drawn);
   const requestDotDelayOffset = variant === "intro" ? 2.6 : 0;
 

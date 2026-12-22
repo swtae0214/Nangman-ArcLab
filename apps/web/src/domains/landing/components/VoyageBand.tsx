@@ -13,7 +13,7 @@ const WORDS: { text: string; accent?: boolean; glued?: boolean }[] = [
   { text: "올리며" },
 ];
 
-export function VoyageBand({ reducedMotion }: { reducedMotion: boolean }) {
+export function VoyageBand({ reducedMotion }: Readonly<{ reducedMotion: boolean }>) {
   const { containerRef, litCount } = useVoyageReveal(WORDS.length, reducedMotion);
   const { ref: subRef, inView: subInView } = useReveal<HTMLParagraphElement>();
 

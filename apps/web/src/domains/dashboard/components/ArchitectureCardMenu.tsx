@@ -16,7 +16,7 @@ interface ArchitectureCardMenuProps {
  * PROMPT_1.md 요구사항: Esc·바깥 클릭으로 닫힘, 스크롤·리사이즈 시 닫힘, 열리면 첫 항목에 포커스,
  * 닫히면 "⋯" 버튼으로 포커스 복귀, role="menu"/aria-haspopup/aria-expanded.
  */
-export function ArchitectureCardMenu({ href, onRename, onDuplicate, onCopyShareLink, onDeleteRequest }: ArchitectureCardMenuProps) {
+export function ArchitectureCardMenu({ href, onRename, onDuplicate, onCopyShareLink, onDeleteRequest }: Readonly<ArchitectureCardMenuProps>) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);

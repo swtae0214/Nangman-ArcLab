@@ -38,7 +38,7 @@ interface InquiryTypeChipsProps {
   onChange: (type: InquiryType) => void;
 }
 
-function InquiryTypeChips({ type, disabled, onChange }: InquiryTypeChipsProps) {
+function InquiryTypeChips({ type, disabled, onChange }: Readonly<InquiryTypeChipsProps>) {
   return (
     <fieldset className="mb-5" disabled={disabled}>
       <legend className="mb-2 text-[14px] font-bold text-dash-fg-sub">어떤 내용인가요?</legend>
@@ -74,7 +74,7 @@ interface InquirySuccessScreenProps {
   closeButtonRef: React.RefObject<HTMLButtonElement | null>;
 }
 
-function InquirySuccessScreen({ hasEmail, onClose, closeButtonRef }: InquirySuccessScreenProps) {
+function InquirySuccessScreen({ hasEmail, onClose, closeButtonRef }: Readonly<InquirySuccessScreenProps>) {
   useEffect(() => {
     closeButtonRef.current?.focus();
   }, [closeButtonRef]);
@@ -116,7 +116,7 @@ interface InquiryCloseConfirmRowProps {
   onConfirmClose: () => void;
 }
 
-function InquiryCloseConfirmRow({ onContinueEditing, onConfirmClose }: InquiryCloseConfirmRowProps) {
+function InquiryCloseConfirmRow({ onContinueEditing, onConfirmClose }: Readonly<InquiryCloseConfirmRowProps>) {
   const continueButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -155,7 +155,7 @@ function InquiryBottomRow({
   onConfirmClose,
   onCancel,
   onSubmit,
-}: InquiryBottomRowProps) {
+}: Readonly<InquiryBottomRowProps>) {
   if (isCloseConfirmOpen) {
     return <InquiryCloseConfirmRow onContinueEditing={onContinueEditing} onConfirmClose={onConfirmClose} />;
   }
@@ -191,7 +191,7 @@ interface InquiryDialogProps {
  * 서버 연동은 아직 안 정해져서 submitInquiry(lib/inquiry.ts)는 목(mock) 구현이다 — 실제 서버가
  * 정해지면 그 함수 내부만 바꾸면 되고, 이 컴포넌트는 그대로 둔다.
  */
-export function InquiryDialog({ onClose }: InquiryDialogProps) {
+export function InquiryDialog({ onClose }: Readonly<InquiryDialogProps>) {
   const [type, setType] = useState<InquiryType>("bug");
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
@@ -204,6 +204,7 @@ export function InquiryDialog({ onClose }: InquiryDialogProps) {
   const messageRef = useRef<HTMLTextAreaElement | null>(null);
   const emailRef = useRef<HTMLInputElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     messageRef.current?.focus();
@@ -221,20 +222,38 @@ export function InquiryDialog({ onClose }: InquiryDialogProps) {
     onClose();
   };
 
+  // Esc·배경 클릭 둘 다 "닫기 요청"으로 취급 — 보내는 중엔 무시하고, 닫기 확인 중이면 확인만 닫는다.
+  const handleDismissRequest = () => {
+    if (status === "sending") return;
+    if (isCloseConfirmOpen) {
+      setIsCloseConfirmOpen(false);
+      return;
+    }
+    requestClose();
+  };
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
-      if (status === "sending") return;
-      if (isCloseConfirmOpen) {
-        setIsCloseConfirmOpen(false);
-        return;
-      }
-      requestClose();
+      handleDismissRequest();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- requestClose는 매 렌더 새로 만들어져서 의존성에 넣으면 리스너가 계속 재등록된다. 최신 status/isCloseConfirmOpen/hasUnsentContent는 아래에 직접 나열해 반영한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleDismissRequest는 매 렌더 새로 만들어져서 의존성에 넣으면 리스너가 계속 재등록된다. 최신 status/isCloseConfirmOpen/hasUnsentContent는 아래에 직접 나열해 반영한다.
+  }, [status, isCloseConfirmOpen, hasUnsentContent]);
+
+  // 배경(바깥) 클릭으로 닫기 — 배경 div 자체에 onClick을 달지 않고, Esc와 같은 방식(문서 레벨 리스너)으로
+  // "다이얼로그 바깥을 눌렀는지"만 판단한다. 배경 div가 클릭 핸들러를 직접 갖지 않아도 되게 하기 위함이다.
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!dialogRef.current) return;
+      if (dialogRef.current.contains(event.target as Node)) return;
+      handleDismissRequest();
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 위 Esc 리스너와 같은 이유.
   }, [status, isCloseConfirmOpen, hasUnsentContent]);
 
   useEffect(() => {
@@ -276,15 +295,12 @@ export function InquiryDialog({ onClose }: InquiryDialogProps) {
   const isDisabled = status === "sending";
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 max-[520px]:items-end max-[520px]:px-0"
-      onClick={requestClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 max-[520px]:items-end max-[520px]:px-0">
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="inquiry-dialog-title"
-        onClick={(event) => event.stopPropagation()}
         className="max-h-[92vh] w-full max-w-[480px] overflow-y-auto rounded-2xl border border-dash-line-strong bg-dash-panel p-6 font-sans max-[520px]:max-w-none max-[520px]:rounded-b-none max-[520px]:rounded-t-[18px]"
       >
         {status === "success" ? (

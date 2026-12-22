@@ -35,7 +35,7 @@ const SEVERITY_HOVER_OUTLINE_CLASS: Record<RuleSeverity, string> = {
 type SeverityFilter = "ALL" | RuleSeverity;
 type CategoryFilter = "ALL" | RuleCategory;
 
-function RuleCard({ rule, index }: { rule: ValidationRuleCatalogItem; index: number }) {
+function RuleCard({ rule, index }: Readonly<{ rule: ValidationRuleCatalogItem; index: number }>) {
   const [open, setOpen] = useState(false);
   const { ref, inView } = useReveal<HTMLButtonElement>();
   const contentId = `rule-desc-${rule.code}`;

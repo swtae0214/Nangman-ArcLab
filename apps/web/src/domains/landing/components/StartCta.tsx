@@ -14,13 +14,13 @@ export function StartCta({
   loggedInLabel = "캔버스 시작하기 →",
   size = "md",
   className = "",
-}: {
+}: Readonly<{
   user: CurrentUser | null | undefined;
   label?: string;
   loggedInLabel?: string;
   size?: "md" | "sm";
   className?: string;
-}) {
+}>) {
   const sharedClassName = `inline-flex items-center gap-2 rounded-[var(--radius-bp-btn)] border border-bp-accent bg-bp-accent font-bold text-[#0A0A0A] transition-transform hover:-translate-y-px hover:shadow-[0_8px_28px_rgba(91,157,255,0.28)] ${SIZE_CLASS[size]} ${className}`;
 
   if (user) {

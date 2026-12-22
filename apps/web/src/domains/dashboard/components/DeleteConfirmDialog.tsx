@@ -18,7 +18,7 @@ export function DeleteConfirmDialog({
   isDeleting,
   onCancel,
   onConfirm,
-}: DeleteConfirmDialogProps) {
+}: Readonly<DeleteConfirmDialogProps>) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onCancel();

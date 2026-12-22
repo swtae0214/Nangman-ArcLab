@@ -1,7 +1,7 @@
 import type { CurrentUser } from "@nangman/shared-types";
 import { StartCta } from "./StartCta";
 
-export function FinalCta({ user }: { user: CurrentUser | null | undefined }) {
+export function FinalCta({ user }: Readonly<{ user: CurrentUser | null | undefined }>) {
   return (
     <section className="pb-[120px] pt-0">
       <div className="mx-auto max-w-(--container-bp) px-10 max-[980px]:px-[22px]">

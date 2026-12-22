@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { formatRelativeTimeKo } from "@/lib/format-relative-time";
 
 interface SampleAlreadyExistsDialogProps {
@@ -24,7 +24,9 @@ export function SampleAlreadyExistsDialog({
   onOpenExisting,
   onCreateNew,
   onCancel,
-}: SampleAlreadyExistsDialogProps) {
+}: Readonly<SampleAlreadyExistsDialogProps>) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onCancel();
@@ -33,14 +35,26 @@ export function SampleAlreadyExistsDialog({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onCancel]);
 
+  // 배경 클릭으로 닫기 — Esc와 같은 방식(문서 레벨 리스너)으로 처리해서 배경 div 자체는
+  // 클릭 핸들러를 갖지 않는다.
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!dialogRef.current) return;
+      if (dialogRef.current.contains(event.target as Node)) return;
+      onCancel();
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [onCancel]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" onClick={onCancel}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
       <div
+        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="sample-exists-title"
         className="w-full max-w-sm rounded-2xl border border-dash-line-strong bg-dash-card p-6 font-sans"
-        onClick={(event) => event.stopPropagation()}
       >
         <div id="sample-exists-title" className="mb-2 text-[18px] font-bold text-dash-fg">
           이전에 만든 설계가 있어요

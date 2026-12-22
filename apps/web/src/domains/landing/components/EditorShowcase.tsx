@@ -7,7 +7,7 @@ import { useScrollTilt } from "../hooks/use-scroll-tilt";
 
 const CAPTIONS = ["샘플 3-Tier 구성", "월 $1,892.10 이상", "계산 대상 10개 중 8개 반영"];
 
-export function EditorShowcase({ reducedMotion }: { reducedMotion: boolean }) {
+export function EditorShowcase({ reducedMotion }: Readonly<{ reducedMotion: boolean }>) {
   const { ref: tiltRef, style: tiltStyle } = useScrollTilt(reducedMotion);
   const { ref: eyebrowRef, inView: eyebrowInView } = useReveal<HTMLDivElement>();
   const { ref: headingRef, inView: headingInView } = useReveal<HTMLHeadingElement>();

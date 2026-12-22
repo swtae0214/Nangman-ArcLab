@@ -18,7 +18,7 @@ function isViewMode(value: string | null): value is DesignsViewMode {
  * 우선이다.
  */
 export function useDesignsViewMode(): [DesignsViewMode, (next: DesignsViewMode) => void] {
-  const [view, setViewState] = useState<DesignsViewMode>(DEFAULT_VIEW);
+  const [viewState, setViewState] = useState<DesignsViewMode>(DEFAULT_VIEW);
 
   useEffect(() => {
     const queryView = new URLSearchParams(window.location.search).get("view");
@@ -49,5 +49,5 @@ export function useDesignsViewMode(): [DesignsViewMode, (next: DesignsViewMode) 
     window.history.replaceState({}, "", url);
   };
 
-  return [view, setView];
+  return [viewState, setView];
 }
