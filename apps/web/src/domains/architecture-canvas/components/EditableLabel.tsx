@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 interface EditableLabelProps {
   value: string;
@@ -16,6 +16,11 @@ interface EditableLabelProps {
 export function EditableLabel({ value, onChange, className, inputClassName }: EditableLabelProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isEditing) inputRef.current?.focus();
+  }, [isEditing]);
 
   const startEditing = () => {
     setDraft(value);
@@ -42,7 +47,7 @@ export function EditableLabel({ value, onChange, className, inputClassName }: Ed
   if (isEditing) {
     return (
       <input
-        autoFocus
+        ref={inputRef}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}

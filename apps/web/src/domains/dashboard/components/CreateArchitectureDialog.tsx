@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 interface CreateArchitectureDialogProps {
   isCreating: boolean;
@@ -16,6 +16,11 @@ interface CreateArchitectureDialogProps {
  */
 export function CreateArchitectureDialog({ isCreating, errorMessage, onCancel, onConfirm }: CreateArchitectureDialogProps) {
   const [name, setName] = useState("");
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    nameInputRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -49,7 +54,7 @@ export function CreateArchitectureDialog({ isCreating, errorMessage, onCancel, o
         </label>
         <input
           id="create-architecture-name"
-          autoFocus
+          ref={nameInputRef}
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="예: 낭만인프라"

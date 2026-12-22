@@ -97,6 +97,11 @@ export function LabeledEdge({
   const currentLabel = typeof label === "string" ? label : "";
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(currentLabel);
+  const labelInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isEditing) labelInputRef.current?.focus();
+  }, [isEditing]);
 
   const startEditing = () => {
     if (isReadOnly) return;
@@ -215,7 +220,7 @@ export function LabeledEdge({
         >
           {isEditing ? (
             <input
-              autoFocus
+              ref={labelInputRef}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onBlur={commit}

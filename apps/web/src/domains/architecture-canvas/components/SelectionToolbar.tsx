@@ -268,8 +268,13 @@ export function SelectionToolbar({
   const moreMenuContainerRef = useRef<HTMLDivElement>(null);
   const groupButtonRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const groupSearchInputRef = useRef<HTMLInputElement>(null);
   const groupPopoverStyle = usePopoverPlacement(isGroupMenuOpen, groupButtonRef, boundsRef, 320, style);
   const morePopoverStyle = usePopoverPlacement(isMoreMenuOpen, moreButtonRef, boundsRef, 160, style);
+
+  useEffect(() => {
+    if (isGroupMenuOpen) groupSearchInputRef.current?.focus();
+  }, [isGroupMenuOpen]);
 
   const flowBounds = getSelectionFlowBounds(nodes, selectedNodes, selectedEdges);
   const { centerX, minY, maxY } = flowBounds ?? {};
@@ -427,12 +432,12 @@ export function SelectionToolbar({
               className="w-80 overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 shadow-xl dark:border-gray-700 dark:bg-gray-800"
             >
               <input
+                ref={groupSearchInputRef}
                 type="text"
                 value={groupSearch}
                 onChange={(event) => setGroupSearch(event.target.value)}
                 placeholder="그룹 종류 검색 (예: VPC, Subnet)"
                 className="mb-3 w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-400 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
-                autoFocus
               />
 
               {!hasAnyGroupResult && <p className="py-4 text-center text-xs text-gray-400">일치하는 묶기 종류가 없어요.</p>}

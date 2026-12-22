@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 interface RenameArchitectureDialogProps {
   currentName: string;
@@ -13,6 +13,11 @@ interface RenameArchitectureDialogProps {
 /** CreateArchitectureDialog와 같은 모달 스타일(배경 클릭/Esc로 닫기)을 그대로 따른다. */
 export function RenameArchitectureDialog({ currentName, isRenaming, errorMessage, onCancel, onConfirm }: RenameArchitectureDialogProps) {
   const [name, setName] = useState(currentName);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    nameInputRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -47,7 +52,7 @@ export function RenameArchitectureDialog({ currentName, isRenaming, errorMessage
         </label>
         <input
           id="rename-architecture-name"
-          autoFocus
+          ref={nameInputRef}
           value={name}
           onChange={(event) => setName(event.target.value)}
           maxLength={40}

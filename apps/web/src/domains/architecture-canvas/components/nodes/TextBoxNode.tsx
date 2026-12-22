@@ -1,7 +1,7 @@
 "use client";
 
 import { NodeResizer, useReactFlow, type NodeProps } from "@xyflow/react";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   DEFAULT_TEXT_BOX_FONT_SIZE,
   TEXT_BOX_FONT_SIZE_CLASSES,
@@ -24,6 +24,11 @@ export function TextBoxNode({ id, data, selected }: NodeProps<FlowNode>) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(data.label);
   const fontSize = data.fontSize ?? DEFAULT_TEXT_BOX_FONT_SIZE;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (isEditing) textareaRef.current?.focus();
+  }, [isEditing]);
 
   const startEditing = () => {
     if (isReadOnly) return;
@@ -78,7 +83,7 @@ export function TextBoxNode({ id, data, selected }: NodeProps<FlowNode>) {
         <div className="mt-5 min-h-0 flex-1">
           {isEditing ? (
             <textarea
-              autoFocus
+              ref={textareaRef}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onBlur={commit}

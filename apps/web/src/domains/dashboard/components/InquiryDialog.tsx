@@ -75,6 +75,10 @@ interface InquirySuccessScreenProps {
 }
 
 function InquirySuccessScreen({ hasEmail, onClose, closeButtonRef }: InquirySuccessScreenProps) {
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+  }, [closeButtonRef]);
+
   return (
     <div className="flex flex-col items-center py-4 text-center">
       <div className="flex h-14 w-14 items-center justify-center rounded-full bg-dash-ok/20 text-[28px] text-dash-ok">✓</div>
@@ -88,7 +92,6 @@ function InquirySuccessScreen({ hasEmail, onClose, closeButtonRef }: InquirySucc
       <button
         ref={closeButtonRef}
         type="button"
-        autoFocus
         onClick={onClose}
         className="mt-5 h-11 rounded-xl bg-dash-accent px-6 text-[15px] font-bold text-dash-on-accent hover:brightness-110"
       >
@@ -108,6 +111,42 @@ interface InquiryBottomRowProps {
   onSubmit: () => void;
 }
 
+interface InquiryCloseConfirmRowProps {
+  onContinueEditing: () => void;
+  onConfirmClose: () => void;
+}
+
+function InquiryCloseConfirmRow({ onContinueEditing, onConfirmClose }: InquiryCloseConfirmRowProps) {
+  const continueButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    continueButtonRef.current?.focus();
+  }, []);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <p className="text-[13px] font-semibold text-dash-fg-sub">닫으면 작성한 내용이 사라져요.</p>
+      <div className="flex justify-end gap-2.5">
+        <button
+          ref={continueButtonRef}
+          type="button"
+          onClick={onContinueEditing}
+          className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover"
+        >
+          계속 쓰기
+        </button>
+        <button
+          type="button"
+          onClick={onConfirmClose}
+          className="h-11 rounded-xl bg-dash-sev-critical px-5 text-[15px] font-bold text-dash-on-accent hover:opacity-90"
+        >
+          닫기
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function InquiryBottomRow({
   isCloseConfirmOpen,
   isDisabled,
@@ -118,28 +157,7 @@ function InquiryBottomRow({
   onSubmit,
 }: InquiryBottomRowProps) {
   if (isCloseConfirmOpen) {
-    return (
-      <div className="flex flex-col gap-2.5">
-        <p className="text-[13px] font-semibold text-dash-fg-sub">닫으면 작성한 내용이 사라져요.</p>
-        <div className="flex justify-end gap-2.5">
-          <button
-            type="button"
-            autoFocus
-            onClick={onContinueEditing}
-            className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover"
-          >
-            계속 쓰기
-          </button>
-          <button
-            type="button"
-            onClick={onConfirmClose}
-            className="h-11 rounded-xl bg-dash-sev-critical px-5 text-[15px] font-bold text-dash-on-accent hover:opacity-90"
-          >
-            닫기
-          </button>
-        </div>
-      </div>
-    );
+    return <InquiryCloseConfirmRow onContinueEditing={onContinueEditing} onConfirmClose={onConfirmClose} />;
   }
 
   return (
