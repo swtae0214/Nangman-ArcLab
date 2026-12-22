@@ -110,7 +110,7 @@ export function Hero({ user, reducedMotion }: Readonly<{ user: CurrentUser | nul
             className="bp-chip-float absolute -top-[18px] right-7 flex items-center gap-2 rounded-[10px] border border-bp-line-strong bg-[#101114]/92 px-3 py-2 text-[13px] shadow-[0_12px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm max-[980px]:hidden"
             style={{ animationDelay: "2.4s" }}
           >
-            <span className="inline-block h-2 w-2 rounded-[5px] bg-bp-sev-warning" />
+            <span className="inline-block h-2 w-2 rounded-[5px] bg-bp-sev-warning" />{" "}
             확인할 점 <b className="font-jetbrains font-bold">1</b>
           </div>
         </div>

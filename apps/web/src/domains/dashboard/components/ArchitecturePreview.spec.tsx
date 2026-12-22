@@ -20,8 +20,8 @@ describe("ArchitecturePreview", () => {
     };
     const { container } = render(<ArchitecturePreview graph={graph} />);
     expect(container.querySelector("svg")).toBeInTheDocument();
-    expect(container.querySelectorAll("rect").length).toBe(3);
-    expect(container.querySelectorAll("line").length).toBe(1);
+    expect(container.querySelectorAll("rect")).toHaveLength(3);
+    expect(container.querySelectorAll("line")).toHaveLength(1);
   });
 
   it("연결선의 양 끝 노드가 없으면 그 선은 그리지 않는다", () => {
@@ -30,6 +30,6 @@ describe("ArchitecturePreview", () => {
       edges: [{ id: "e1", source: "web1", target: "missing" }],
     };
     const { container } = render(<ArchitecturePreview graph={graph} />);
-    expect(container.querySelectorAll("line").length).toBe(0);
+    expect(container.querySelectorAll("line")).toHaveLength(0);
   });
 });
