@@ -92,4 +92,36 @@ describe("SampleAlreadyExistsDialog", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  it("다이얼로그 바깥을 클릭하면 onCancel이 호출된다", () => {
+    const onCancel = vi.fn();
+    render(
+      <SampleAlreadyExistsDialog
+        existingDesignName="샘플"
+        existingDesignUpdatedAt="2026-01-01T00:00:00.000Z"
+        isCreatingNew={false}
+        onOpenExisting={vi.fn()}
+        onCreateNew={vi.fn()}
+        onCancel={onCancel}
+      />,
+    );
+    fireEvent.mouseDown(document.body);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("다이얼로그 안쪽을 클릭하면 onCancel이 호출되지 않는다", () => {
+    const onCancel = vi.fn();
+    render(
+      <SampleAlreadyExistsDialog
+        existingDesignName="샘플"
+        existingDesignUpdatedAt="2026-01-01T00:00:00.000Z"
+        isCreatingNew={false}
+        onOpenExisting={vi.fn()}
+        onCreateNew={vi.fn()}
+        onCancel={onCancel}
+      />,
+    );
+    fireEvent.mouseDown(screen.getByRole("alertdialog"));
+    expect(onCancel).not.toHaveBeenCalled();
+  });
 });

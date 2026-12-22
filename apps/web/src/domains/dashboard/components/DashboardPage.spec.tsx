@@ -93,4 +93,60 @@ describe("DashboardPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "표" }));
     expect(screen.getByRole("table", { name: "내 설계 목록" })).toBeInTheDocument();
   });
+
+  it("'+ 새 설계'를 눌러 이름을 입력하면 생성하고 그 설계로 이동한다", async () => {
+    vi.mocked(api.listArchitectures).mockResolvedValue([buildArchitecture({ id: "1", name: "내 아키텍처" })]);
+    vi.mocked(api.createArchitecture).mockResolvedValue(buildArchitecture({ id: "2", name: "새 설계" }));
+    renderWithQueryClient(<DashboardPage />);
+    await waitFor(() => expect(screen.getAllByText("내 아키텍처").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByRole("button", { name: "+ 새 설계" }));
+    fireEvent.change(screen.getByLabelText("설계 이름"), { target: { value: "새 설계" } });
+    fireEvent.click(screen.getByRole("button", { name: "만들기" }));
+
+    await waitFor(() => expect(api.createArchitecture).toHaveBeenCalledWith({ name: "새 설계", graph: { nodes: [], edges: [] } }));
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith("/architectures/2"));
+  });
+
+  it("카드 메뉴의 삭제를 누르고 확인하면 그 설계를 지운다", async () => {
+    vi.mocked(api.listArchitectures).mockResolvedValue([buildArchitecture({ id: "1", name: "내 아키텍처" })]);
+    vi.mocked(api.deleteArchitecture).mockResolvedValue({ id: "1" });
+    renderWithQueryClient(<DashboardPage />);
+    await waitFor(() => expect(screen.getAllByText("내 아키텍처").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "더보기" })[0]!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "삭제" }));
+    fireEvent.click(screen.getByRole("button", { name: "삭제" }));
+
+    await waitFor(() => expect(api.deleteArchitecture).toHaveBeenCalledWith("1"));
+  });
+
+  it("선택 모드에서 전체 선택 후 선택 삭제를 누르면 선택된 설계를 모두 지운다", async () => {
+    vi.mocked(api.listArchitectures).mockResolvedValue([
+      buildArchitecture({ id: "1", name: "결제 시스템" }),
+      buildArchitecture({ id: "2", name: "배송 시스템" }),
+    ]);
+    vi.mocked(api.deleteArchitecture).mockImplementation((id) => Promise.resolve({ id }));
+    renderWithQueryClient(<DashboardPage />);
+    await waitFor(() => expect(screen.getAllByText("결제 시스템").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByRole("button", { name: "선택" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "전체 선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "삭제 (2)" }));
+    fireEvent.click(screen.getByRole("button", { name: "삭제" }));
+
+    await waitFor(() => expect(api.deleteArchitecture).toHaveBeenCalledWith("1"));
+    expect(api.deleteArchitecture).toHaveBeenCalledWith("2");
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "선택 삭제" })).not.toBeInTheDocument());
+  });
+
+  it("선택 모드에서 '취소'를 누르면 선택을 비우고 선택 모드를 나간다", async () => {
+    vi.mocked(api.listArchitectures).mockResolvedValue([buildArchitecture({ id: "1", name: "내 아키텍처" })]);
+    renderWithQueryClient(<DashboardPage />);
+    await waitFor(() => expect(screen.getAllByText("내 아키텍처").length).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByRole("button", { name: "선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("toolbar", { name: "선택 삭제" })).not.toBeInTheDocument();
+  });
 });

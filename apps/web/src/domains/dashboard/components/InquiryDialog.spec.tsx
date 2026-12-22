@@ -94,4 +94,28 @@ describe("InquiryDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "취소" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("닫기 확인 줄에서 '닫기'를 누르면 onClose가 호출된다", () => {
+    const onClose = vi.fn();
+    render(<InquiryDialog onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText("내용"), { target: { value: "충분히 긴 문의 내용입니다" } });
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    const closeButtons = screen.getAllByRole("button", { name: "닫기" });
+    fireEvent.click(closeButtons[closeButtons.length - 1]!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("다이얼로그 바깥을 클릭하면 내용이 없을 때 바로 닫힌다", () => {
+    const onClose = vi.fn();
+    render(<InquiryDialog onClose={onClose} />);
+    fireEvent.mouseDown(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("다이얼로그 안쪽을 클릭하면 닫히지 않는다", () => {
+    const onClose = vi.fn();
+    render(<InquiryDialog onClose={onClose} />);
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

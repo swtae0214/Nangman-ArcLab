@@ -1,9 +1,15 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ArchitectureDashboardSummary, ArchitectureGraph, ComponentPresetCatalogItem } from "@nangman/shared-types";
 import { DesignTable } from "./DesignTable";
 import { buildArchitecture } from "@/test/fixtures";
 import { renderWithQueryClient } from "@/test/render-with-query-client";
+import * as api from "@/lib/api";
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  updateArchitecture: vi.fn(),
+}));
 
 const PRESETS: ComponentPresetCatalogItem[] = [
   {
@@ -77,5 +83,17 @@ describe("DesignTable", () => {
     renderTable([buildArchitecture({ id: "1", name: "A" })], { isSelectionMode: true, onToggleSelect });
     fireEvent.click(screen.getByRole("checkbox", { name: "A 선택" }));
     expect(onToggleSelect).toHaveBeenCalledWith("1");
+  });
+
+  it("'⋯' 메뉴에서 이름 바꾸기를 눌러 이름을 바꾸면 updateArchitecture가 호출된다", async () => {
+    vi.mocked(api.updateArchitecture).mockResolvedValue(buildArchitecture({ id: "1", name: "새 이름" }));
+    renderTable([buildArchitecture({ id: "1", name: "A" })]);
+
+    fireEvent.click(screen.getByRole("button", { name: "더보기" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "이름 바꾸기" }));
+    fireEvent.change(screen.getByLabelText("새 이름"), { target: { value: "새 이름" } });
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+
+    await waitFor(() => expect(api.updateArchitecture).toHaveBeenCalledWith("1", { name: "새 이름" }));
   });
 });

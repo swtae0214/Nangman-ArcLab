@@ -4,8 +4,10 @@ import type { CurrentUser } from "@nangman/shared-types";
 import { DashboardHeader } from "./DashboardHeader";
 import { useCurrentUser, useLogout } from "@/lib/use-current-user";
 
+const mockRouter = { push: vi.fn(), replace: vi.fn() };
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => mockRouter,
 }));
 
 vi.mock("@/lib/use-current-user", () => ({
@@ -19,6 +21,7 @@ describe("DashboardHeader", () => {
   beforeEach(() => {
     vi.mocked(useCurrentUser).mockReturnValue({ data: USER } as ReturnType<typeof useCurrentUser>);
     vi.mocked(useLogout).mockReturnValue({ mutate: vi.fn(), isPending: false } as unknown as ReturnType<typeof useLogout>);
+    mockRouter.push.mockReset();
   });
 
   it("로고를 누르면 홈(/)으로 간다", () => {
@@ -49,5 +52,22 @@ describe("DashboardHeader", () => {
     vi.mocked(useCurrentUser).mockReturnValue({ data: null } as unknown as ReturnType<typeof useCurrentUser>);
     render(<DashboardHeader />);
     expect(screen.queryByTitle("성우")).not.toBeInTheDocument();
+  });
+
+  it("문의 모달을 닫으면 '문의' 버튼으로 포커스가 돌아온다", () => {
+    render(<DashboardHeader />);
+    fireEvent.click(screen.getByRole("button", { name: "문의" }));
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    expect(screen.getByRole("button", { name: "문의" })).toHaveFocus();
+  });
+
+  it("사용자 메뉴에서 로그아웃을 누르면 로그아웃하고 홈으로 이동한다", () => {
+    const mutate = vi.fn((_arg, options?: { onSuccess?: () => void }) => options?.onSuccess?.());
+    vi.mocked(useLogout).mockReturnValue({ mutate, isPending: false } as unknown as ReturnType<typeof useLogout>);
+    render(<DashboardHeader />);
+    fireEvent.click(screen.getByTitle("성우"));
+    fireEvent.click(screen.getByRole("button", { name: "로그아웃" }));
+    expect(mutate).toHaveBeenCalled();
+    expect(mockRouter.push).toHaveBeenCalledWith("/");
   });
 });

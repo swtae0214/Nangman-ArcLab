@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { validateInquiryEmail, validateInquiryMessage } from "./inquiry";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InquirySubmitError, InquiryTooManyRequestsError, submitInquiry, validateInquiryEmail, validateInquiryMessage } from "./inquiry";
 
 describe("validateInquiryMessage", () => {
   it("빈 내용은 거부한다", () => {
@@ -16,6 +16,39 @@ describe("validateInquiryMessage", () => {
 
   it("10자 이상이면 통과한다", () => {
     expect(validateInquiryMessage("1234567890")).toBeNull();
+  });
+});
+
+describe("submitInquiry", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("쿼리가 없으면 1초 뒤 성공한다", async () => {
+    const promise = submitInquiry({ type: "bug", message: "충분히 긴 문의 내용입니다" });
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(promise).resolves.toBeUndefined();
+  });
+
+  it("?inquiryMock=429 이면 InquiryTooManyRequestsError를 던진다", async () => {
+    window.history.replaceState({}, "", "/?inquiryMock=429");
+    const promise = submitInquiry({ type: "bug", message: "충분히 긴 문의 내용입니다" });
+    const assertion = expect(promise).rejects.toBeInstanceOf(InquiryTooManyRequestsError);
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
+  });
+
+  it("?inquiryMock=fail 이면 InquirySubmitError를 던진다", async () => {
+    window.history.replaceState({}, "", "/?inquiryMock=fail");
+    const promise = submitInquiry({ type: "bug", message: "충분히 긴 문의 내용입니다" });
+    const assertion = expect(promise).rejects.toBeInstanceOf(InquirySubmitError);
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
   });
 });
 
