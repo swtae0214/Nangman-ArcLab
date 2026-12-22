@@ -29,7 +29,7 @@ interface DesignsToolbarProps {
   onSortChange: (sort: DesignSort) => void;
 }
 
-/** docs/dashboard-redesign 목업의 도구 줄 — 필터 칩 / 보기 전환(카드·표) / 정렬. */
+/** docs/dashboard-redesign 목업의 도구 줄 — 필터 칩 / 보기 전환(목록+상세·표) / 정렬. */
 export function DesignsToolbar({ counts, filter, onFilterChange, view, onViewChange, sort, onSortChange }: DesignsToolbarProps) {
   return (
     <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
@@ -55,11 +55,11 @@ export function DesignsToolbar({ counts, filter, onFilterChange, view, onViewCha
         <div role="group" aria-label="보기 방식" className="inline-flex overflow-hidden rounded-xl border border-dash-line-strong">
           <button
             type="button"
-            aria-pressed={view === "cards"}
-            onClick={() => onViewChange("cards")}
-            className={`h-10 px-4 text-[14px] ${view === "cards" ? "bg-dash-accent-soft font-bold text-dash-accent" : "text-dash-fg-sub"}`}
+            aria-pressed={view === "split"}
+            onClick={() => onViewChange("split")}
+            className={`h-10 px-4 text-[14px] ${view === "split" ? "bg-dash-accent-soft font-bold text-dash-accent" : "text-dash-fg-sub"}`}
           >
-            카드
+            목록+상세
           </button>
           <button
             type="button"

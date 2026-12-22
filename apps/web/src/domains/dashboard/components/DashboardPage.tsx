@@ -22,11 +22,13 @@ import { SAMPLE_ARCHITECTURES } from "../sample-architectures";
 import { CreateArchitectureDialog } from "./CreateArchitectureDialog";
 import { DashboardHeader } from "./DashboardHeader";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
-import { DesignCard } from "./DesignCard";
+import { DesignDetailPanel } from "./DesignDetailPanel";
+import { DesignList } from "./DesignList";
 import { DesignsToolbar } from "./DesignsToolbar";
 import { DesignTable } from "./DesignTable";
 import { EmptyStateCard } from "./EmptyStateCard";
 import { SamplesSection } from "./SamplesSection";
+import { SelectionCheckbox } from "./SelectionCheckbox";
 import { SeverityChip } from "./SeverityChip";
 
 const EMPTY_GRAPH = { nodes: [], edges: [] };
@@ -40,6 +42,12 @@ export function DashboardPage() {
   const [view, setView] = useDesignsViewMode();
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ArchitectureDashboardSummary | null>(null);
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const { data: architectures, isLoading, error } = useArchitectures({ enabled: currentUser != null });
   const { data: presets } = useComponentPresets();
   const createArchitecture = useCreateArchitecture();
@@ -55,6 +63,15 @@ export function DashboardPage() {
   const handleConfirmDelete = () => {
     if (!pendingDelete) return;
     deleteArchitecture.mutate(pendingDelete.id, { onSuccess: () => setPendingDelete(null) });
+  };
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const handleCreate = (createdName: string) => {
@@ -113,6 +130,43 @@ export function DashboardPage() {
     return sortDesigns(filtered, sort);
   }, [architectures, searchKeyword, filter, sort, presetList]);
 
+  // 검색어를 바꿔 목록에서 사라진 설계는 선택에서 자동으로 뺀다 — 화면에 안 보이는 설계가
+  // "전체 선택" 상태에 남아있다가 같이 지워지는 사고를 막기 위해서다. state를 effect로 동기화하는
+  // 대신, 렌더마다 "지금 보이는 것과의 교집합"을 파생값으로 계산한다.
+  const effectiveSelectedIds = useMemo(() => {
+    const visibleIds = new Set(visibleArchitectures.map((architecture) => architecture.id));
+    return new Set([...selectedIds].filter((id) => visibleIds.has(id)));
+  }, [selectedIds, visibleArchitectures]);
+
+  const handleToggleSelectAll = () => {
+    setSelectedIds((current) => {
+      const allSelected = visibleArchitectures.length > 0 && visibleArchitectures.every((architecture) => current.has(architecture.id));
+      return allSelected ? new Set() : new Set(visibleArchitectures.map((architecture) => architecture.id));
+    });
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    setIsBulkDeleting(true);
+    setBulkDeleteError(null);
+    try {
+      await Promise.all([...effectiveSelectedIds].map((id) => deleteArchitecture.mutateAsync(id)));
+      setSelectedIds(new Set());
+      setIsBulkDeleteDialogOpen(false);
+      setIsSelectionMode(false);
+    } catch (error) {
+      setBulkDeleteError(error instanceof Error ? error.message : "삭제 중 오류가 발생했어요.");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
+  const handleExitSelectionMode = () => {
+    setIsSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const detailArchitecture = visibleArchitectures.find((architecture) => architecture.id === detailId) ?? visibleArchitectures[0] ?? null;
+
   // 로그인 확인 중이거나(깜빡임 방지) 로그인 안 돼서 곧 홈으로 리다이렉트될 거면, 대시보드 내용은 아직 안 그린다.
   if (isLoadingUser || !currentUser) {
     return <div className="flex min-h-screen items-center justify-center bg-dash-bg text-sm text-dash-fg-mute">불러오는 중...</div>;
@@ -127,7 +181,7 @@ export function DashboardPage() {
       <div className="mx-auto max-w-[1248px] px-6 pb-20 pt-8">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div>
-            <h1 className="m-0 text-[28px] font-extrabold tracking-[-0.4px] text-dash-fg">내 설계</h1>
+            <h1 className="m-0 text-[32px] font-extrabold tracking-[-0.4px] text-dash-fg">내 설계</h1>
             {!hasNoDesignsAtAll && (
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[15px] text-dash-fg-sub">
                 <span>확인할 점 {totalSeverity.crit + totalSeverity.warn + totalSeverity.info}건</span>
@@ -144,6 +198,18 @@ export function DashboardPage() {
               placeholder="설계 검색..."
               className="h-11 w-56 rounded-xl border border-dash-line-strong bg-dash-card px-3.5 text-[14px] text-dash-fg placeholder:text-dash-fg-mute focus:border-dash-accent focus:outline-none"
             />
+            {!hasNoDesignsAtAll && (
+              <button
+                type="button"
+                aria-pressed={isSelectionMode}
+                onClick={() => (isSelectionMode ? handleExitSelectionMode() : setIsSelectionMode(true))}
+                className={`h-11 whitespace-nowrap rounded-xl border px-4 text-[14px] font-semibold ${
+                  isSelectionMode ? "border-dash-accent bg-dash-accent-soft text-dash-accent" : "border-dash-line-strong text-dash-fg hover:bg-dash-hover"
+                }`}
+              >
+                {isSelectionMode ? "선택 중" : "선택"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsCreateDialogOpen(true)}
@@ -192,20 +258,31 @@ export function DashboardPage() {
                 </button>
               </div>
             ) : view === "table" ? (
-              <DesignTable architectures={visibleArchitectures} presets={presetList} onDeleteRequest={setPendingDelete} />
+              <DesignTable
+                architectures={visibleArchitectures}
+                presets={presetList}
+                isSelectionMode={isSelectionMode}
+                selectedIds={effectiveSelectedIds}
+                onToggleSelect={handleToggleSelect}
+                onToggleSelectAll={handleToggleSelectAll}
+                onDeleteRequest={setPendingDelete}
+              />
             ) : (
-              <div className="mt-6 grid grid-cols-3 gap-5 max-[1100px]:grid-cols-2 max-[700px]:grid-cols-1">
-                {visibleArchitectures.map((architecture) => (
-                  <DesignCard key={architecture.id} architecture={architecture} presets={presetList} onDeleteRequest={setPendingDelete} />
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setIsCreateDialogOpen(true)}
-                  className="flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-[var(--radius-dash-card)] border border-dashed border-dash-line-strong text-dash-fg-sub hover:border-dash-accent hover:text-dash-accent"
-                >
-                  <span className="text-[28px]">+</span>
-                  <span className="text-[14px] font-semibold">빈 캔버스에서 시작</span>
-                </button>
+              <div className="mt-6 grid grid-cols-[372px_minmax(0,1fr)] items-start gap-5 max-[900px]:grid-cols-1">
+                <DesignList
+                  architectures={visibleArchitectures}
+                  presets={presetList}
+                  isSelectionMode={isSelectionMode}
+                  selectedIds={effectiveSelectedIds}
+                  onToggleSelect={handleToggleSelect}
+                  detailId={detailArchitecture?.id ?? null}
+                  onSelectDetail={setDetailId}
+                  onOpen={(id) => router.push(`/architectures/${id}`)}
+                  onStartBlank={() => setIsCreateDialogOpen(true)}
+                />
+                {detailArchitecture && (
+                  <DesignDetailPanel architecture={detailArchitecture} presets={presetList} onDeleteRequest={setPendingDelete} />
+                )}
               </div>
             )}
 
@@ -214,12 +291,67 @@ export function DashboardPage() {
         )}
       </div>
 
+      {isSelectionMode && (
+        <div
+          role="toolbar"
+          aria-label="선택 삭제"
+          className="fixed inset-x-0 bottom-6 z-20 mx-auto flex w-fit max-w-[calc(100%-20px)] items-center gap-4 rounded-2xl border border-dash-line-strong bg-dash-panel px-5 py-3 shadow-lg max-[700px]:inset-x-[10px] max-[700px]:w-auto max-[700px]:justify-between"
+        >
+          <div className="flex items-center gap-2">
+            <SelectionCheckbox
+              checked={visibleArchitectures.length > 0 && visibleArchitectures.every((architecture) => effectiveSelectedIds.has(architecture.id))}
+              mixed={effectiveSelectedIds.size > 0 && effectiveSelectedIds.size < visibleArchitectures.length}
+              label="전체 선택"
+              onChange={handleToggleSelectAll}
+            />
+            <span className="text-[14px] text-dash-fg-sub">전체 선택</span>
+          </div>
+          <span role="status" className="whitespace-nowrap text-[14px] font-semibold text-dash-fg">
+            {effectiveSelectedIds.size}개 선택됨
+          </span>
+          <button
+            type="button"
+            onClick={handleExitSelectionMode}
+            className="h-9 whitespace-nowrap rounded-lg border border-dash-line-strong px-3 text-[13px] font-semibold text-dash-fg hover:bg-dash-hover"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            disabled={effectiveSelectedIds.size === 0}
+            onClick={() => setIsBulkDeleteDialogOpen(true)}
+            className="h-9 whitespace-nowrap rounded-lg bg-dash-sev-critical px-3 text-[13px] font-bold text-dash-on-accent hover:opacity-90 disabled:opacity-40"
+          >
+            삭제 ({effectiveSelectedIds.size})
+          </button>
+        </div>
+      )}
+
       {pendingDelete && (
         <DeleteConfirmDialog
-          architectureName={pendingDelete.name}
+          message={
+            <>
+              <b className="text-dash-fg">&ldquo;{pendingDelete.name}&rdquo;</b> 설계를 삭제하면 되돌릴 수 없어요.
+            </>
+          }
           isDeleting={deleteArchitecture.isPending}
           onCancel={() => setPendingDelete(null)}
           onConfirm={handleConfirmDelete}
+        />
+      )}
+
+      {isBulkDeleteDialogOpen && (
+        <DeleteConfirmDialog
+          title={`${effectiveSelectedIds.size}개의 설계를 삭제할까요?`}
+          message={
+            <>
+              선택한 <b className="text-dash-fg">{effectiveSelectedIds.size}개</b> 설계를 삭제하면 되돌릴 수 없어요.
+              {bulkDeleteError && <span className="mt-2 block text-dash-sev-critical">{bulkDeleteError}</span>}
+            </>
+          }
+          isDeleting={isBulkDeleting}
+          onCancel={() => setIsBulkDeleteDialogOpen(false)}
+          onConfirm={() => void handleConfirmBulkDelete()}
         />
       )}
 

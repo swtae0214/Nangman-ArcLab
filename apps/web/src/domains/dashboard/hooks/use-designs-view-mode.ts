@@ -2,19 +2,20 @@
 
 import { useEffect, useState } from "react";
 
-export type DesignsViewMode = "cards" | "table";
+export type DesignsViewMode = "split" | "table";
 
 const STORAGE_KEY = "bluprif:designs:view";
-const DEFAULT_VIEW: DesignsViewMode = "cards";
+const DEFAULT_VIEW: DesignsViewMode = "split";
 
 function isViewMode(value: string | null): value is DesignsViewMode {
-  return value === "cards" || value === "table";
+  return value === "split" || value === "table";
 }
 
 /**
- * 카드/표 보기 전환을 localStorage + URL 쿼리(?view=)로 기억한다. AuthErrorBanner.tsx와 같은 이유로
- * useSearchParams 대신 마운트 후 window.location을 직접 읽는다 — 그래야 서버 렌더와 첫 클라이언트
- * 렌더가 항상 "cards"로 일치해서 hydration 불일치가 안 생긴다. 쿼리가 있으면 쿼리가 우선이다.
+ * 목록+상세/표 보기 전환을 localStorage + URL 쿼리(?view=)로 기억한다. AuthErrorBanner.tsx와 같은
+ * 이유로 useSearchParams 대신 마운트 후 window.location을 직접 읽는다 — 그래야 서버 렌더와 첫
+ * 클라이언트 렌더가 항상 "split"으로 일치해서 hydration 불일치가 안 생긴다. 쿼리가 있으면 쿼리가
+ * 우선이다.
  */
 export function useDesignsViewMode(): [DesignsViewMode, (next: DesignsViewMode) => void] {
   const [view, setViewState] = useState<DesignsViewMode>(DEFAULT_VIEW);

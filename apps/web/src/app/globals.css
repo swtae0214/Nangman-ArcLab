@@ -85,8 +85,14 @@
   --color-dash-node-cache: #ff8cc8;
   --color-dash-node-db: #6db2ff;
   --color-dash-node-security: #44e0c8;
+  /* 목록+상세 보기(split view) 전용 — 상세 패널/선택된 행은 카드보다 한 단 밝은 배경(panel),
+     그 안의 "확인할 점" 행은 다시 한 단 밝은 배경(row)을 쓴다. */
+  --color-dash-panel: #1a1c22;
+  --color-dash-row: #212329;
+  --color-dash-group: #4a4e58;
   --radius-dash-card: 14px;
   --radius-dash-control: 12px;
+  --radius-dash-panel: 16px;
 }
 
 body {
