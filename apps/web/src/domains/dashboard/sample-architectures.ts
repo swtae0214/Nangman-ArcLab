@@ -173,33 +173,6 @@ export const SAMPLE_ARCHITECTURES: readonly SampleArchitecture[] = [
     },
   },
   {
-    name: "샘플 서버리스 API",
-    description: "WAF · API Gateway 2대 · Lambda 2개 · DynamoDB",
-    graph: {
-      nodes: [
-        { id: "user", type: "USER", position: { x: 0, y: 160 }, data: { label: "사용자" } },
-        { id: "api1", type: "API_GATEWAY", position: { x: 240, y: 60 }, data: { label: "API Gateway 1" } },
-        { id: "api2", type: "API_GATEWAY", position: { x: 240, y: 260 }, data: { label: "API Gateway 2" } },
-        { id: "waf", type: "WAF", position: { x: 240, y: 400 }, data: { label: "WAF" } },
-        { id: "lambda1", type: "LAMBDA", position: { x: 480, y: 60 }, data: { label: "Lambda 1" } },
-        { id: "lambda2", type: "LAMBDA", position: { x: 480, y: 260 }, data: { label: "Lambda 2" } },
-        { id: "dynamo", type: "DYNAMODB", position: { x: 720, y: 160 }, data: { label: "DynamoDB" } },
-      ],
-      edges: [
-        { id: "e1", source: "user", target: "api1" },
-        { id: "e2", source: "user", target: "api2" },
-        { id: "e3", source: "waf", target: "api1" },
-        { id: "e4", source: "waf", target: "api2" },
-        { id: "e5", source: "api1", target: "lambda1" },
-        { id: "e6", source: "api1", target: "lambda2" },
-        { id: "e7", source: "api2", target: "lambda1" },
-        { id: "e8", source: "api2", target: "lambda2" },
-        { id: "e9", source: "lambda1", target: "dynamo" },
-        { id: "e10", source: "lambda2", target: "dynamo" },
-      ],
-    },
-  },
-  {
     name: "샘플 컨테이너 서비스",
     description: "WAF · 로드밸런서 2대 · Fargate 태스크 2개(AZ 분산) · RDS(Multi-AZ, 읽기 복제본, KMS)",
     graph: {

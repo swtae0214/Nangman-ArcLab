@@ -3,15 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { siteConfig } from "@/config/site";
-import { createArchitecture, listArchitectures, updateArchitecture } from "@/lib/api";
 import { useCurrentUser, useLogout } from "@/lib/use-current-user";
 import { UserMenu } from "@/components/UserMenu";
+import { InquiryDialog } from "./InquiryDialog";
 
 const README_URL = `${siteConfig.githubUrl}/blob/main/README.md`;
-const TUTORIAL_ARCHITECTURE_NAME = "Bluprif 튜토리얼";
-const TUTORIAL_EMPTY_GRAPH = { nodes: [], edges: [] };
 
 /**
  * docs/dashboard-redesign 목업의 헤더 — 로그인 후 화면(그동안 쓰던 초록색 ConsoleNavBar)을 랜딩과
@@ -22,35 +20,22 @@ export function DashboardHeader() {
   const router = useRouter();
   const { data: user } = useCurrentUser();
   const logout = useLogout();
-  const [isStartingTutorial, setIsStartingTutorial] = useState(false);
+  const [isInquiryOpen, setIsInquiryOpen] = useState(false);
+  const inquiryButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const handleLogout = () => {
     logout.mutate(undefined, { onSuccess: () => router.push("/") });
   };
 
-  // ConsoleNavBar에 있던 로직을 그대로 옮겼다 — 이미 만들어둔 "Bluprif 튜토리얼"이 있으면 새로
-  // 안 만들고 그래프만 비운 뒤 다시 연다.
-  const handleStartTutorial = async () => {
-    setIsStartingTutorial(true);
-    try {
-      const architectures = await listArchitectures();
-      const existing = architectures.find((architecture) => architecture.name === TUTORIAL_ARCHITECTURE_NAME);
-      if (existing) {
-        await updateArchitecture(existing.id, { graph: TUTORIAL_EMPTY_GRAPH });
-        router.push(`/architectures/${existing.id}?tutorial=1`);
-      } else {
-        const created = await createArchitecture({ name: TUTORIAL_ARCHITECTURE_NAME, graph: TUTORIAL_EMPTY_GRAPH });
-        router.push(`/architectures/${created.id}?tutorial=1`);
-      }
-    } finally {
-      setIsStartingTutorial(false);
-    }
+  const handleCloseInquiry = () => {
+    setIsInquiryOpen(false);
+    inquiryButtonRef.current?.focus();
   };
 
   return (
     <header className="sticky top-0 z-20 border-b border-dash-line bg-dash-bg/96 backdrop-blur-sm">
       <div className="mx-auto flex h-17 max-w-[1248px] items-center justify-between gap-4 px-6">
-        <Link href="/architectures" className="flex items-center gap-2.5">
+        <Link href="/" className="flex items-center gap-2.5">
           <Image src="/home-redesign/logo-mark.svg" alt="" width={34} height={34} className="shrink-0" />
           <span className="flex flex-col gap-0.5 leading-[1.1]">
             <b className="text-[22px] font-bold tracking-[-0.2px] text-dash-fg">{siteConfig.name}</b>
@@ -76,18 +61,32 @@ export function DashboardHeader() {
           >
             문서
           </a>
-          <button
-            type="button"
-            onClick={() => void handleStartTutorial()}
-            disabled={isStartingTutorial}
-            className="flex h-17 items-center border-b-[3px] border-transparent text-[15px] font-medium text-dash-fg-sub hover:text-dash-fg disabled:opacity-50"
-          >
-            {isStartingTutorial ? "준비 중..." : "튜토리얼"}
-          </button>
         </nav>
 
-        {user ? <UserMenu user={user} onLogout={handleLogout} isLoggingOut={logout.isPending} /> : <div className="h-9 w-9" />}
+        <div className="flex items-center gap-3">
+          <button
+            ref={inquiryButtonRef}
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={isInquiryOpen}
+            onClick={() => setIsInquiryOpen(true)}
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-dash-line-strong px-3 text-[13px] font-semibold text-dash-fg-sub hover:bg-dash-hover"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M2 3.5C2 2.67 2.67 2 3.5 2h9c.83 0 1.5.67 1.5 1.5v6c0 .83-.67 1.5-1.5 1.5H6l-2.5 2.5V11H3.5C2.67 11 2 10.33 2 9.5v-6z"
+                stroke="currentColor"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+            </svg>
+            문의
+          </button>
+          {user ? <UserMenu user={user} onLogout={handleLogout} isLoggingOut={logout.isPending} /> : <div className="h-9 w-9" />}
+        </div>
       </div>
+
+      {isInquiryOpen && <InquiryDialog onClose={handleCloseInquiry} />}
     </header>
   );
 }
