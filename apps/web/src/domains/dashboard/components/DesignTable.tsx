@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { ArchitectureDashboardSummary, ComponentPresetCatalogItem } from "@nangman/shared-types";
 import { formatRelativeTimeKo } from "@/lib/format-relative-time";
 import { summarizeDesignCost } from "../dashboard-cost";
@@ -36,6 +37,21 @@ function DesignRow({
   const cost = summarizeDesignCost(architecture.graph, presets);
   const { href, isRenaming, setIsRenaming, renameArchitecture, duplicateArchitecture, handleCopyShareLink } =
     useArchitectureCardActions(architecture);
+
+  let issuesCellContent: ReactNode;
+  if (cost.isEmpty) {
+    issuesCellContent = <span className="text-[13px] text-dash-fg-mute">노드를 추가하면 계산돼요</span>;
+  } else if (critCount === 0 && warnCount === 0 && infoCount === 0) {
+    issuesCellContent = <span className="text-[13px] font-bold text-dash-ok">✓ 확인할 점 없음</span>;
+  } else {
+    issuesCellContent = (
+      <>
+        {critCount > 0 && <SeverityChip severity="CRITICAL" count={critCount} />}
+        {warnCount > 0 && <SeverityChip severity="WARNING" count={warnCount} />}
+        {infoCount > 0 && <SeverityChip severity="INFO" count={infoCount} />}
+      </>
+    );
+  }
 
   return (
     <div
@@ -79,17 +95,7 @@ function DesignRow({
           isSelectionMode ? "max-[900px]:col-start-2" : "max-[900px]:col-start-1"
         }`}
       >
-        {cost.isEmpty ? (
-          <span className="text-[13px] text-dash-fg-mute">노드를 추가하면 계산돼요</span>
-        ) : critCount === 0 && warnCount === 0 && infoCount === 0 ? (
-          <span className="text-[13px] font-bold text-dash-ok">✓ 확인할 점 없음</span>
-        ) : (
-          <>
-            {critCount > 0 && <SeverityChip severity="CRITICAL" count={critCount} />}
-            {warnCount > 0 && <SeverityChip severity="WARNING" count={warnCount} />}
-            {infoCount > 0 && <SeverityChip severity="INFO" count={infoCount} />}
-          </>
-        )}
+        {issuesCellContent}
       </div>
       <span
         className={`pointer-events-none text-[15px] text-dash-fg-mute max-[900px]:row-start-4 max-[900px]:mt-1 max-[900px]:text-[13px] ${

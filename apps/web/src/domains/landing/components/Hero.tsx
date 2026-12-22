@@ -103,7 +103,7 @@ export function Hero({ user, reducedMotion }: { user: CurrentUser | null | undef
             className="bp-chip-float absolute -bottom-0 -left-[22px] flex items-center gap-2 rounded-[10px] border border-bp-line-strong bg-[#101114]/92 px-3 py-2 text-[13px] shadow-[0_12px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm max-[980px]:hidden"
             style={{ animationDelay: "1.9s", bottom: "70px" }}
           >
-            <span className="inline-block h-2 w-2 rounded-[5px] bg-bp-accent" />월 <b className="font-jetbrains font-bold">{formatCost(displayCost)}</b> 이상
+            <span className="inline-block h-2 w-2 rounded-[5px] bg-bp-accent" /> 월 <b className="font-jetbrains font-bold">{formatCost(displayCost)}</b> 이상
           </div>
           <div
             className="bp-chip-float absolute -top-[18px] right-7 flex items-center gap-2 rounded-[10px] border border-bp-line-strong bg-[#101114]/92 px-3 py-2 text-[13px] shadow-[0_12px_30px_rgba(0,0,0,0.45)] backdrop-blur-sm max-[980px]:hidden"

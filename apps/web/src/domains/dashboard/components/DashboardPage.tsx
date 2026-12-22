@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ArchitectureDashboardSummary } from "@nangman/shared-types";
 import { useComponentPresets } from "@/domains/architecture-canvas/hooks/useCapacityCalculator";
 import { useArchitectures, useCreateArchitecture, useDeleteArchitecture } from "@/lib/use-architectures";
@@ -174,6 +174,86 @@ export function DashboardPage() {
 
   const hasNoDesignsAtAll = !isLoading && (architectures ?? []).length === 0;
 
+  let designsListContent: ReactNode;
+  if (visibleArchitectures.length === 0) {
+    designsListContent = (
+      <div className="mt-10 rounded-xl border border-dash-line bg-dash-card px-6 py-10 text-center">
+        <p className="text-[15px] text-dash-fg-sub">조건에 맞는 설계가 없어요.</p>
+        <button
+          type="button"
+          onClick={() => {
+            setSearchKeyword("");
+            setFilter("all");
+          }}
+          className="mt-3 h-10 rounded-xl border border-dash-line-strong px-4 text-[14px] font-semibold text-dash-fg hover:bg-dash-hover"
+        >
+          조건 지우기
+        </button>
+      </div>
+    );
+  } else if (view === "table") {
+    designsListContent = (
+      <DesignTable
+        architectures={visibleArchitectures}
+        presets={presetList}
+        isSelectionMode={isSelectionMode}
+        selectedIds={effectiveSelectedIds}
+        onToggleSelect={handleToggleSelect}
+        onToggleSelectAll={handleToggleSelectAll}
+        onDeleteRequest={setPendingDelete}
+      />
+    );
+  } else {
+    designsListContent = (
+      <div className="mt-6 grid grid-cols-[372px_minmax(0,1fr)] items-start gap-5 max-[900px]:grid-cols-1">
+        <DesignList
+          architectures={visibleArchitectures}
+          presets={presetList}
+          isSelectionMode={isSelectionMode}
+          selectedIds={effectiveSelectedIds}
+          onToggleSelect={handleToggleSelect}
+          detailId={detailArchitecture?.id ?? null}
+          onSelectDetail={setDetailId}
+          onOpen={(id) => router.push(`/architectures/${id}`)}
+          onStartBlank={() => setIsCreateDialogOpen(true)}
+        />
+        {detailArchitecture && (
+          <DesignDetailPanel architecture={detailArchitecture} presets={presetList} onDeleteRequest={setPendingDelete} />
+        )}
+      </div>
+    );
+  }
+
+  let mainContent: ReactNode;
+  if (isLoading) {
+    mainContent = <p className="mt-8 text-sm text-dash-fg-mute">불러오는 중...</p>;
+  } else if (hasNoDesignsAtAll) {
+    mainContent = (
+      <EmptyStateCard
+        onStartBlank={() => setIsCreateDialogOpen(true)}
+        onLoadSample={handleLoadFirstSample}
+        isLoadingSample={createArchitecture.isPending}
+        loadSampleErrorMessage={createArchitecture.error?.message ?? null}
+      />
+    );
+  } else {
+    mainContent = (
+      <>
+        <DesignsToolbar
+          counts={filterCounts}
+          filter={filter}
+          onFilterChange={setFilter}
+          view={view}
+          onViewChange={setView}
+          sort={sort}
+          onSortChange={setSort}
+        />
+        {designsListContent}
+        <SamplesSection existingDesigns={existingDesigns} />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-dash-bg font-sans text-dash-fg">
       <DashboardHeader />
@@ -222,73 +302,7 @@ export function DashboardPage() {
 
         {errorMessage && <p className="mt-4 text-sm text-dash-sev-critical">{errorMessage}</p>}
 
-        {isLoading ? (
-          <p className="mt-8 text-sm text-dash-fg-mute">불러오는 중...</p>
-        ) : hasNoDesignsAtAll ? (
-          <EmptyStateCard
-            onStartBlank={() => setIsCreateDialogOpen(true)}
-            onLoadSample={handleLoadFirstSample}
-            isLoadingSample={createArchitecture.isPending}
-            loadSampleErrorMessage={createArchitecture.error?.message ?? null}
-          />
-        ) : (
-          <>
-            <DesignsToolbar
-              counts={filterCounts}
-              filter={filter}
-              onFilterChange={setFilter}
-              view={view}
-              onViewChange={setView}
-              sort={sort}
-              onSortChange={setSort}
-            />
-
-            {visibleArchitectures.length === 0 ? (
-              <div className="mt-10 rounded-xl border border-dash-line bg-dash-card px-6 py-10 text-center">
-                <p className="text-[15px] text-dash-fg-sub">조건에 맞는 설계가 없어요.</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchKeyword("");
-                    setFilter("all");
-                  }}
-                  className="mt-3 h-10 rounded-xl border border-dash-line-strong px-4 text-[14px] font-semibold text-dash-fg hover:bg-dash-hover"
-                >
-                  조건 지우기
-                </button>
-              </div>
-            ) : view === "table" ? (
-              <DesignTable
-                architectures={visibleArchitectures}
-                presets={presetList}
-                isSelectionMode={isSelectionMode}
-                selectedIds={effectiveSelectedIds}
-                onToggleSelect={handleToggleSelect}
-                onToggleSelectAll={handleToggleSelectAll}
-                onDeleteRequest={setPendingDelete}
-              />
-            ) : (
-              <div className="mt-6 grid grid-cols-[372px_minmax(0,1fr)] items-start gap-5 max-[900px]:grid-cols-1">
-                <DesignList
-                  architectures={visibleArchitectures}
-                  presets={presetList}
-                  isSelectionMode={isSelectionMode}
-                  selectedIds={effectiveSelectedIds}
-                  onToggleSelect={handleToggleSelect}
-                  detailId={detailArchitecture?.id ?? null}
-                  onSelectDetail={setDetailId}
-                  onOpen={(id) => router.push(`/architectures/${id}`)}
-                  onStartBlank={() => setIsCreateDialogOpen(true)}
-                />
-                {detailArchitecture && (
-                  <DesignDetailPanel architecture={detailArchitecture} presets={presetList} onDeleteRequest={setPendingDelete} />
-                )}
-              </div>
-            )}
-
-            <SamplesSection existingDesigns={existingDesigns} />
-          </>
-        )}
+        {mainContent}
       </div>
 
       {isSelectionMode && (
@@ -306,9 +320,9 @@ export function DashboardPage() {
             />
             <span className="text-[14px] text-dash-fg-sub">전체 선택</span>
           </div>
-          <span role="status" className="whitespace-nowrap text-[14px] font-semibold text-dash-fg">
+          <output className="whitespace-nowrap text-[14px] font-semibold text-dash-fg">
             {effectiveSelectedIds.size}개 선택됨
-          </span>
+          </output>
           <button
             type="button"
             onClick={handleExitSelectionMode}

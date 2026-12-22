@@ -9,7 +9,7 @@ export interface InquiryInput {
 export const INQUIRY_MIN_MESSAGE_LENGTH = 10;
 export const INQUIRY_MAX_MESSAGE_LENGTH = 2000;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 
 /** 공백만 있으면 비어있는 것으로 본다 — 버튼 줄만 눌러도 통과하는 걸 막는다. */
 export function validateInquiryMessage(message: string): string | null {
@@ -40,12 +40,11 @@ function delay(ms: number): Promise<void> {
  * `?inquiryMock=429` 쿼리로 실패를 흉내낼 수 있어서, 서버 없이도 실패 화면을 눈으로 확인할 수 있다.
  * 서버 방식이 정해지면 이 함수 내부만 실제 API 호출로 바꾸면 된다(호출하는 쪽은 그대로).
  */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- 서버 연동 전까지는 안 쓰지만, 실제 구현에서 받을 입력 모양을 시그니처로 고정해 둔다.
 export async function submitInquiry(input: InquiryInput): Promise<void> {
   await delay(1000);
 
   const mock = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("inquiryMock") : null;
   if (mock === "429") throw new InquiryTooManyRequestsError("너무 자주 보냈어요.");
   if (mock === "fail") throw new InquirySubmitError("문의 전송에 실패했어요.");
-
-  void input;
 }

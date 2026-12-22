@@ -26,6 +26,144 @@ const PLACEHOLDER_BY_TYPE: Record<InquiryType, string> = {
 
 type SendStatus = "idle" | "sending" | "success" | "error";
 
+function getSendButtonLabel(status: SendStatus): string {
+  if (status === "sending") return "보내는 중…";
+  if (status === "error") return "다시 보내기";
+  return "보내기";
+}
+
+interface InquiryTypeChipsProps {
+  type: InquiryType;
+  disabled: boolean;
+  onChange: (type: InquiryType) => void;
+}
+
+function InquiryTypeChips({ type, disabled, onChange }: InquiryTypeChipsProps) {
+  return (
+    <fieldset className="mb-5" disabled={disabled}>
+      <legend className="mb-2 text-[14px] font-bold text-dash-fg-sub">어떤 내용인가요?</legend>
+      <div className="flex flex-wrap gap-2">
+        {TYPE_OPTIONS.map((option) => (
+          <label
+            key={option.value}
+            className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-[13px] ${
+              type === option.value
+                ? "border-dash-accent bg-dash-accent-soft font-bold text-dash-accent"
+                : "border-dash-line-strong text-dash-fg-sub hover:bg-dash-hover"
+            }`}
+          >
+            <input
+              type="radio"
+              name="inquiry-type"
+              value={option.value}
+              checked={type === option.value}
+              onChange={() => onChange(option.value)}
+              className="sr-only"
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+interface InquirySuccessScreenProps {
+  hasEmail: boolean;
+  onClose: () => void;
+  closeButtonRef: React.RefObject<HTMLButtonElement | null>;
+}
+
+function InquirySuccessScreen({ hasEmail, onClose, closeButtonRef }: InquirySuccessScreenProps) {
+  return (
+    <div className="flex flex-col items-center py-4 text-center">
+      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-dash-ok/20 text-[28px] text-dash-ok">✓</div>
+      <h2 id="inquiry-dialog-title" className="mt-4 text-[18px] font-bold text-dash-fg">
+        문의가 접수됐어요
+      </h2>
+      <p className="mt-2 text-[14px] leading-[1.6] text-dash-fg-sub">
+        내용을 확인하는 대로 답변드릴게요.
+        {hasEmail ? " 답장은 남겨 주신 이메일로 보내 드려요." : " 익명으로 접수되어 답장은 드릴 수 없어요."}
+      </p>
+      <button
+        ref={closeButtonRef}
+        type="button"
+        autoFocus
+        onClick={onClose}
+        className="mt-5 h-11 rounded-xl bg-dash-accent px-6 text-[15px] font-bold text-dash-on-accent hover:brightness-110"
+      >
+        닫기
+      </button>
+    </div>
+  );
+}
+
+interface InquiryBottomRowProps {
+  isCloseConfirmOpen: boolean;
+  isDisabled: boolean;
+  status: SendStatus;
+  onContinueEditing: () => void;
+  onConfirmClose: () => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+}
+
+function InquiryBottomRow({
+  isCloseConfirmOpen,
+  isDisabled,
+  status,
+  onContinueEditing,
+  onConfirmClose,
+  onCancel,
+  onSubmit,
+}: InquiryBottomRowProps) {
+  if (isCloseConfirmOpen) {
+    return (
+      <div className="flex flex-col gap-2.5">
+        <p className="text-[13px] font-semibold text-dash-fg-sub">닫으면 작성한 내용이 사라져요.</p>
+        <div className="flex justify-end gap-2.5">
+          <button
+            type="button"
+            autoFocus
+            onClick={onContinueEditing}
+            className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover"
+          >
+            계속 쓰기
+          </button>
+          <button
+            type="button"
+            onClick={onConfirmClose}
+            className="h-11 rounded-xl bg-dash-sev-critical px-5 text-[15px] font-bold text-dash-on-accent hover:opacity-90"
+          >
+            닫기
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex justify-end gap-2.5">
+      <button
+        type="button"
+        disabled={isDisabled}
+        onClick={onCancel}
+        className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover disabled:opacity-60"
+      >
+        취소
+      </button>
+      <button
+        type="button"
+        disabled={isDisabled}
+        onClick={onSubmit}
+        className="h-11 rounded-xl bg-dash-accent px-5 text-[15px] font-bold text-dash-on-accent hover:brightness-110 disabled:opacity-60"
+      >
+        {getSendButtonLabel(status)}
+      </button>
+    </div>
+  );
+}
+
 interface InquiryDialogProps {
   onClose: () => void;
 }
@@ -132,25 +270,7 @@ export function InquiryDialog({ onClose }: InquiryDialogProps) {
         className="max-h-[92vh] w-full max-w-[480px] overflow-y-auto rounded-2xl border border-dash-line-strong bg-dash-panel p-6 font-sans max-[520px]:max-w-none max-[520px]:rounded-b-none max-[520px]:rounded-t-[18px]"
       >
         {status === "success" ? (
-          <div className="flex flex-col items-center py-4 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-dash-ok/20 text-[28px] text-dash-ok">✓</div>
-            <h2 id="inquiry-dialog-title" className="mt-4 text-[18px] font-bold text-dash-fg">
-              문의가 접수됐어요
-            </h2>
-            <p className="mt-2 text-[14px] leading-[1.6] text-dash-fg-sub">
-              내용을 확인하는 대로 답변드릴게요.
-              {email.trim() ? " 답장은 남겨 주신 이메일로 보내 드려요." : " 익명으로 접수되어 답장은 드릴 수 없어요."}
-            </p>
-            <button
-              ref={closeButtonRef}
-              type="button"
-              autoFocus
-              onClick={onClose}
-              className="mt-5 h-11 rounded-xl bg-dash-accent px-6 text-[15px] font-bold text-dash-on-accent hover:brightness-110"
-            >
-              닫기
-            </button>
-          </div>
+          <InquirySuccessScreen hasEmail={email.trim().length > 0} onClose={onClose} closeButtonRef={closeButtonRef} />
         ) : (
           <>
             <div className="mb-5 flex items-center justify-between">
@@ -168,31 +288,7 @@ export function InquiryDialog({ onClose }: InquiryDialogProps) {
               </button>
             </div>
 
-            <fieldset className="mb-5" disabled={isDisabled}>
-              <legend className="mb-2 text-[14px] font-bold text-dash-fg-sub">어떤 내용인가요?</legend>
-              <div className="flex flex-wrap gap-2">
-                {TYPE_OPTIONS.map((option) => (
-                  <label
-                    key={option.value}
-                    className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-[13px] ${
-                      type === option.value
-                        ? "border-dash-accent bg-dash-accent-soft font-bold text-dash-accent"
-                        : "border-dash-line-strong text-dash-fg-sub hover:bg-dash-hover"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="inquiry-type"
-                      value={option.value}
-                      checked={type === option.value}
-                      onChange={() => setType(option.value)}
-                      className="sr-only"
-                    />
-                    {option.label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <InquiryTypeChips type={type} disabled={isDisabled} onChange={setType} />
 
             <div className="mb-5">
               <label htmlFor="inquiry-message" className="mb-1.5 block text-[14px] font-bold text-dash-fg-sub">
@@ -267,47 +363,15 @@ export function InquiryDialog({ onClose }: InquiryDialogProps) {
               </p>
             )}
 
-            {isCloseConfirmOpen ? (
-              <div className="flex flex-col gap-2.5">
-                <p className="text-[13px] font-semibold text-dash-fg-sub">닫으면 작성한 내용이 사라져요.</p>
-                <div className="flex justify-end gap-2.5">
-                  <button
-                    type="button"
-                    autoFocus
-                    onClick={() => setIsCloseConfirmOpen(false)}
-                    className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover"
-                  >
-                    계속 쓰기
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="h-11 rounded-xl bg-dash-sev-critical px-5 text-[15px] font-bold text-dash-on-accent hover:opacity-90"
-                  >
-                    닫기
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex justify-end gap-2.5">
-                <button
-                  type="button"
-                  disabled={isDisabled}
-                  onClick={requestClose}
-                  className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover disabled:opacity-60"
-                >
-                  취소
-                </button>
-                <button
-                  type="button"
-                  disabled={isDisabled}
-                  onClick={() => void handleSubmit()}
-                  className="h-11 rounded-xl bg-dash-accent px-5 text-[15px] font-bold text-dash-on-accent hover:brightness-110 disabled:opacity-60"
-                >
-                  {status === "sending" ? "보내는 중…" : status === "error" ? "다시 보내기" : "보내기"}
-                </button>
-              </div>
-            )}
+            <InquiryBottomRow
+              isCloseConfirmOpen={isCloseConfirmOpen}
+              isDisabled={isDisabled}
+              status={status}
+              onContinueEditing={() => setIsCloseConfirmOpen(false)}
+              onConfirmClose={onClose}
+              onCancel={requestClose}
+              onSubmit={() => void handleSubmit()}
+            />
           </>
         )}
       </div>

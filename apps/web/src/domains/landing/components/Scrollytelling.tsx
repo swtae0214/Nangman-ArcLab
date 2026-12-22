@@ -90,6 +90,7 @@ const COST_ROWS = [
 const COST_TOTAL = 1892.1;
 const COST_BARS_FILLED = 8;
 const COST_BARS_TOTAL = 10;
+const COST_BAR_KEYS = Array.from({ length: COST_BARS_TOTAL }, (_, index) => `cost-bar-${index}`);
 
 function CostRow({ label, value, active, reducedMotion }: { label: string; value: number; active: boolean; reducedMotion: boolean }) {
   const amount = useCountUp(value, active, reducedMotion);
@@ -207,8 +208,8 @@ export function Scrollytelling({ reducedMotion }: { reducedMotion: boolean }) {
                         </div>
                         <small className="mt-0.5 block text-[11px] text-bp-fg-mute">계산 대상 10개 중 8개 반영</small>
                         <div className="mt-2.5 flex gap-1">
-                          {Array.from({ length: COST_BARS_TOTAL }).map((_, index) => (
-                            <i key={index} className={`h-1.5 flex-1 rounded-[3px] ${index < COST_BARS_FILLED ? "bg-bp-accent" : "bg-[#2a2d33]"}`} />
+                          {COST_BAR_KEYS.map((key, index) => (
+                            <i key={key} className={`h-1.5 flex-1 rounded-[3px] ${index < COST_BARS_FILLED ? "bg-bp-accent" : "bg-[#2a2d33]"}`} />
                           ))}
                         </div>
                       </div>
