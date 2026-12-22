@@ -32,6 +32,7 @@ export class ArchitectureService {
         userId,
         name: dto.name,
         graphJson: dto.graph as unknown as Prisma.InputJsonValue,
+        isSample: dto.isSample ?? false,
       },
     });
     return this.toDetail(created);
@@ -97,7 +98,7 @@ export class ArchitectureService {
 
     const name = await this.generateDuplicateName(userId, row.name);
     const created = await this.prisma.architecture.create({
-      data: { userId, name, graphJson: row.graphJson as Prisma.InputJsonValue },
+      data: { userId, name, graphJson: row.graphJson as Prisma.InputJsonValue, isSample: row.isSample },
     });
     return this.toDetail(created);
   }
@@ -185,6 +186,7 @@ export class ArchitectureService {
       name: row.name,
       isPublic: row.isPublic,
       shareToken: row.shareToken ?? undefined,
+      isSample: row.isSample,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

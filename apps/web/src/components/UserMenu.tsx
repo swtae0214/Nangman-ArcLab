@@ -41,7 +41,7 @@ export function UserMenu({ user, onLogout, isLoggingOut }: UserMenuProps) {
         type="button"
         onClick={() => setIsOpen((open) => !open)}
         title={user.username}
-        className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-console-accent font-sans text-[13px] font-bold text-console-bg"
+        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-dash-accent bg-dash-accent-soft font-sans text-[15px] font-bold text-dash-accent"
       >
         {user.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- GitHub 아바타 외부 호스트 이미지라 next/image 도메인 허용 설정 없이 그냥 img로 처리
@@ -52,8 +52,8 @@ export function UserMenu({ user, onLogout, isLoggingOut }: UserMenuProps) {
       </button>
 
       {isOpen && (
-        <div className="absolute top-full right-0 z-20 mt-2 w-48 rounded-md border border-console-accent/20 bg-console-panel py-1.5 font-sans shadow-lg">
-          <div className="border-b border-console-accent/10 px-3.5 py-2 text-[13px] font-semibold text-white">
+        <div className="absolute top-full right-0 z-20 mt-2 w-48 rounded-md border border-dash-line-strong bg-dash-card py-1.5 font-sans shadow-lg">
+          <div className="border-b border-dash-line px-3.5 py-2 text-[13px] font-semibold text-dash-fg">
             {user.username}
           </div>
           <a
@@ -61,7 +61,7 @@ export function UserMenu({ user, onLogout, isLoggingOut }: UserMenuProps) {
             target="_blank"
             rel="noreferrer"
             onClick={() => setIsOpen(false)}
-            className="block px-3.5 py-2 text-[13px] text-console-muted hover:bg-console-accent/10 hover:text-console-fg"
+            className="block px-3.5 py-2 text-[13px] text-dash-fg-sub hover:bg-dash-hover hover:text-dash-fg"
           >
             GitHub 프로필 보기
           </a>
@@ -72,7 +72,7 @@ export function UserMenu({ user, onLogout, isLoggingOut }: UserMenuProps) {
               onLogout();
             }}
             disabled={isLoggingOut}
-            className="block w-full px-3.5 py-2 text-left text-[13px] text-console-critical hover:bg-console-accent/10 disabled:opacity-60"
+            className="block w-full px-3.5 py-2 text-left text-[13px] text-dash-sev-critical hover:bg-dash-hover disabled:opacity-60"
           >
             {isLoggingOut ? "로그아웃 중..." : "로그아웃"}
           </button>

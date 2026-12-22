@@ -39,13 +39,13 @@ export function CreateArchitectureDialog({ isCreating, errorMessage, onCancel, o
         aria-labelledby="create-architecture-title"
         onClick={(event) => event.stopPropagation()}
         onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-lg border border-console-accent/20 bg-console-panel p-6 font-noto-kr"
+        className="w-full max-w-sm rounded-2xl border border-dash-line-strong bg-dash-card p-6 font-sans"
       >
-        <div id="create-architecture-title" className="mb-4 text-[15px] font-bold text-white">
-          새 아키텍처 시작하기
+        <div id="create-architecture-title" className="mb-4 text-[18px] font-bold text-dash-fg">
+          새 설계 시작하기
         </div>
-        <label className="mb-1.5 block text-[12.5px] font-semibold text-console-subtle" htmlFor="create-architecture-name">
-          아키텍처 이름
+        <label className="sr-only" htmlFor="create-architecture-name">
+          설계 이름
         </label>
         <input
           id="create-architecture-name"
@@ -53,21 +53,21 @@ export function CreateArchitectureDialog({ isCreating, errorMessage, onCancel, o
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="예: 낭만인프라"
-          className="mb-1.5 w-full rounded border border-console-accent/25 bg-console-bg px-3.5 py-3 text-[13.5px] text-console-fg placeholder:text-console-muted focus:border-console-accent focus:outline-none"
+          className="mb-1.5 w-full rounded-xl border border-dash-line-strong bg-dash-bg px-3.5 py-3 text-[15px] text-dash-fg placeholder:text-dash-fg-mute focus:border-dash-accent focus:outline-none"
         />
-        {errorMessage && <p className="mb-2 text-[12.5px] text-console-critical">{errorMessage}</p>}
-        <div className="mt-4 flex justify-end gap-2">
+        {errorMessage && <p className="mb-2 text-[12.5px] text-dash-sev-critical">{errorMessage}</p>}
+        <div className="mt-4 flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded border border-console-accent/25 px-4 py-2 text-[13px] font-semibold text-console-fg hover:border-console-accent/50"
+            className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover"
           >
             취소
           </button>
           <button
             type="submit"
             disabled={isCreating || name.trim() === ""}
-            className="rounded bg-console-accent px-4 py-2 text-[13px] font-bold text-console-bg hover:bg-console-accent-hover disabled:opacity-60"
+            className="h-11 rounded-xl bg-dash-accent px-5 text-[15px] font-bold text-dash-on-accent hover:brightness-110 disabled:opacity-60"
           >
             {isCreating ? "만드는 중..." : "만들기"}
           </button>

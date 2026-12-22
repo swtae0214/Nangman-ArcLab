@@ -28,21 +28,20 @@ export function DeleteConfirmDialog({ architectureName, isDeleting, onCancel, on
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="delete-confirm-title"
-        className="w-full max-w-sm rounded-lg border border-console-accent/20 bg-console-panel p-6 font-noto-kr"
+        className="w-full max-w-sm rounded-2xl border border-dash-line-strong bg-dash-card p-6 font-sans"
         onClick={(event) => event.stopPropagation()}
       >
-        <div id="delete-confirm-title" className="mb-2 text-[15px] font-bold text-white">
-          &ldquo;{architectureName}&rdquo; 아키텍처를 삭제할까요?
+        <div id="delete-confirm-title" className="mb-2 text-[18px] font-bold text-dash-fg">
+          설계를 삭제할까요?
         </div>
-        <p className="mb-5 text-[13px] leading-[1.6] text-console-subtle">
-          저장된 설계와 시뮬레이션 기록이 모두 함께 지워지고,{" "}
-          <span className="font-semibold text-console-critical">삭제하면 다시 복구할 수 없어요.</span>
+        <p className="mb-5 text-[14px] leading-[1.7] text-dash-fg-sub">
+          <b className="text-dash-fg">&ldquo;{architectureName}&rdquo;</b> 설계를 삭제하면 되돌릴 수 없어요.
         </p>
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded border border-console-accent/25 px-4 py-2 text-[13px] font-semibold text-console-fg hover:border-console-accent/50"
+            className="h-11 rounded-xl border border-dash-line-strong px-5 text-[15px] font-semibold text-dash-fg hover:bg-dash-hover"
           >
             취소
           </button>
@@ -50,7 +49,7 @@ export function DeleteConfirmDialog({ architectureName, isDeleting, onCancel, on
             type="button"
             onClick={onConfirm}
             disabled={isDeleting}
-            className="rounded bg-console-critical px-4 py-2 text-[13px] font-bold text-console-bg hover:opacity-90 disabled:opacity-60"
+            className="h-11 rounded-xl bg-[#FF8A8A] px-5 text-[15px] font-bold text-[#2A0808] hover:opacity-90 disabled:opacity-60"
           >
             {isDeleting ? "삭제 중..." : "삭제"}
           </button>

@@ -45,7 +45,7 @@ export function ArchitecturePreview({ graph }: { graph: ArchitectureGraph }) {
 
   if (nodes.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center font-jetbrains text-[11px] font-semibold text-console-muted">
+      <div className="flex h-full items-center justify-center font-jetbrains text-[11px] font-semibold text-dash-fg-mute">
         빈 캔버스
       </div>
     );

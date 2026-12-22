@@ -379,6 +379,8 @@ export interface ArchitectureSummary {
   name: string;
   isPublic: boolean;
   shareToken?: string;
+  /** "샘플로 시작하기"로 만들어졌는지 — 이름 접두사가 아니라 생성 시점에 저장된 값으로 판단한다. */
+  isSample: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -425,6 +427,8 @@ export interface ArchitectureDashboardSummary extends ArchitectureSummary {
 export interface CreateArchitectureRequest {
   name: string;
   graph: ArchitectureGraph;
+  /** 샘플로 시작하기에서 생성할 때만 true로 보낸다. 생략하면 false. */
+  isSample?: boolean;
 }
 
 export interface UpdateArchitectureRequest {

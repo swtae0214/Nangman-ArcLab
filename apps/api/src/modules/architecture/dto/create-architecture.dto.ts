@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { ArchitectureGraphDto } from './graph.dto.js';
 
 export class CreateArchitectureDto {
@@ -11,4 +11,8 @@ export class CreateArchitectureDto {
   @ValidateNested()
   @Type(() => ArchitectureGraphDto)
   graph!: ArchitectureGraphDto;
+
+  @IsOptional()
+  @IsBoolean()
+  isSample?: boolean;
 }

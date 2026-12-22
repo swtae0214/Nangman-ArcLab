@@ -51,6 +51,42 @@
   --radius-bp-card: 14px;
   --radius-bp-btn: 12px;
   --container-bp: 1200px;
+
+  /* docs/dashboard-redesign 목업의 "내 설계" 대시보드 전용 팔레트. bp-*(랜딩)과 값이 달라서
+     (예: 대비 조정) 섞어 쓰지 않고 dash(dashboard) 접두사로 따로 둔다. */
+  --color-dash-bg: #0a0a0b;
+  --color-dash-card: #131316;
+  --color-dash-thumb: #0e0e11;
+  --color-dash-hover: #1a1a1f;
+  --color-dash-line: rgb(255 255 255 / 0.22);
+  --color-dash-line-strong: rgb(255 255 255 / 0.36);
+  --color-dash-fg: #ffffff;
+  --color-dash-fg-sub: #d4d4d8;
+  --color-dash-fg-mute: #a8a8b3;
+  --color-dash-accent: #6daaff;
+  --color-dash-accent-soft: rgb(109 170 255 / 0.16);
+  --color-dash-on-accent: #06101f;
+  --color-dash-team: #ffa826;
+  --color-dash-ok: #7be09a;
+  --color-dash-edge: #7e8696;
+  --color-dash-dot: rgb(255 255 255 / 0.12);
+  --color-dash-sev-critical: #ffa3a3;
+  --color-dash-sev-critical-bg: rgb(255 107 107 / 0.16);
+  --color-dash-sev-critical-border: rgb(255 130 130 / 0.55);
+  --color-dash-sev-warning: #ffcb5c;
+  --color-dash-sev-warning-bg: rgb(245 185 66 / 0.16);
+  --color-dash-sev-warning-border: rgb(245 185 66 / 0.55);
+  --color-dash-sev-info: #a8c4ff;
+  --color-dash-sev-info-bg: rgb(143 180 255 / 0.16);
+  --color-dash-sev-info-border: rgb(143 180 255 / 0.55);
+  --color-dash-node-user: #a8b0bf;
+  --color-dash-node-network: #b7a0ff;
+  --color-dash-node-compute: #ffab5c;
+  --color-dash-node-cache: #ff8cc8;
+  --color-dash-node-db: #6db2ff;
+  --color-dash-node-security: #44e0c8;
+  --radius-dash-card: 14px;
+  --radius-dash-control: 12px;
 }
 
 body {

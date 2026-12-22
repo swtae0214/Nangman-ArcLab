@@ -74,7 +74,7 @@ test("핵심 플로우: 생성 → 배치/연결 → 검증 → 시뮬레이션 
     // (CreateArchitectureDialog.tsx) — 버튼을 먼저 눌러야 이름 입력칸이 나타난다.
     await page.goto("/architectures");
     await expect(page.getByText("불러오는 중...")).toHaveCount(0);
-    await page.getByRole("button", { name: "+ 새 아키텍처 시작하기" }).click();
+    await page.getByRole("button", { name: "+ 새 설계" }).click();
     await page.getByPlaceholder("예: 낭만인프라").fill(architectureName);
     await page.getByRole("button", { name: "만들기" }).click();
     await page.waitForURL(/\/architectures\/[0-9a-f-]{36}$/);
@@ -142,10 +142,10 @@ test("핵심 플로우: 생성 → 배치/연결 → 검증 → 시뮬레이션 
     const card = page.locator(".group").filter({ hasText: architectureName });
     await expect(card).toBeVisible();
     await card.getByRole("button", { name: "더보기" }).click();
-    await card.getByRole("button", { name: "삭제" }).click();
+    await page.getByRole("menuitem", { name: "삭제" }).click();
     const confirmDialog = page.getByRole("alertdialog");
     await expect(confirmDialog).toBeVisible();
-    await expect(confirmDialog.getByText("복구할 수 없어요")).toBeVisible();
+    await expect(confirmDialog.getByText("되돌릴 수 없어요")).toBeVisible();
     await confirmDialog.getByRole("button", { name: "삭제" }).click();
     await expect(page.locator(".group").filter({ hasText: architectureName })).toHaveCount(0);
   } finally {

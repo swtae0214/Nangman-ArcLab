@@ -152,6 +152,7 @@ model Architecture {
   graphJson   Json     @map("graph_json")
   shareToken  String?  @unique @map("share_token")
   isPublic    Boolean  @default(false) @map("is_public")
+  isSample    Boolean  @default(false) @map("is_sample")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
