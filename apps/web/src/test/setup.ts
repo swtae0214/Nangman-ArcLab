@@ -23,9 +23,15 @@ if (!window.requestAnimationFrame) {
 // 흉내 내는 최소 스텁으로 대체한다 — 크기 변화를 실제로 감지할 필요는 없고, 터지지만 않으면 된다.
 if (!window.ResizeObserver) {
   window.ResizeObserver = class ResizeObserverStub {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
+    observe() {
+      // 크기 변화를 실제로 감지할 필요는 없고, 터지지만 않으면 된다 — 의도적으로 비워 둔다.
+    }
+    unobserve() {
+      // 위와 같은 이유로 의도적으로 비워 둔다.
+    }
+    disconnect() {
+      // 위와 같은 이유로 의도적으로 비워 둔다.
+    }
   };
 }
 
