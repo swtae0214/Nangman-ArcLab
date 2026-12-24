@@ -7,9 +7,9 @@ def ONPREM_WATCHTOWER_TRIGGER_AGENT_LABEL = 'onprem-watchtower-trigger'
 def PRIMARY_BUILDX_BUILDER = 'default'
 def FALLBACK_BUILDX_BUILDER = 'multiarch-builder'
 def WEBHOOK_TRIGGER_TOKEN_CREDENTIAL_ID = 'GITHUB_WEBHOOK_TRIGGER_TOKEN'
-def REPO_SLUG = 'swtae0214/Nangman-ArcLab'
+def REPO_SLUG = 'swtae0214/Nangman-Bluprif'
 def MAIN_BRANCH_REF = 'refs/heads/main'
-def DEFAULT_REPO_HTTP_URL = 'https://github.com/swtae0214/Nangman-ArcLab.git'
+def DEFAULT_REPO_HTTP_URL = 'https://github.com/swtae0214/Nangman-Bluprif.git'
 
 pipeline {
     agent none
@@ -23,7 +23,7 @@ pipeline {
                 [key: 'AFTER_SHA', value: '$.after', defaultValue: '']
             ],
             tokenCredentialId: WEBHOOK_TRIGGER_TOKEN_CREDENTIAL_ID,
-            causeString: 'nangman-archlab main push detected',
+            causeString: 'Nangman-Bluprif main push detected',
             regexpFilterText: '$REPO_URL $GIT_REF',
             regexpFilterExpression: ".*${REPO_SLUG}.* ${MAIN_BRANCH_REF}",
             printContributedVariables: true,
@@ -33,7 +33,7 @@ pipeline {
 
     environment {
         HARBOR_URL = 'harbor.nangman.cloud'
-        HARBOR_PROJECT = 'nangman-archlab'
+        HARBOR_PROJECT = 'nangman-bluprif'
         HARBOR_CREDS_ID = 'NANGMAN_ARCHLAB_HARBOR_ROBOT_ACCOUNT'
         WATCHTOWER_URL = 'http://172.16.0.9:18082'
         WATCHTOWER_TOKEN = credentials('NANGMAN_ARCHLAB_WATCHTOWER_TOKEN')
@@ -84,8 +84,8 @@ pipeline {
                             env.SHORT_SHA = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
                             env.BUILD_TIMESTAMP = sh(script: 'date -u +%Y-%m-%dT%H:%M:%SZ', returnStdout: true).trim()
                             env.IMAGE_TAG = "v${env.BUILD_NUMBER}"
-                            env.API_IMAGE_REPO = "${env.HARBOR_URL}/${env.HARBOR_PROJECT}/nangman-archlab-api"
-                            env.WEB_IMAGE_REPO = "${env.HARBOR_URL}/${env.HARBOR_PROJECT}/nangman-archlab-web"
+                            env.API_IMAGE_REPO = "${env.HARBOR_URL}/${env.HARBOR_PROJECT}/nangman-bluprif-api"
+                            env.WEB_IMAGE_REPO = "${env.HARBOR_URL}/${env.HARBOR_PROJECT}/nangman-bluprif-web"
                             env.DEPLOY_REQUIRED = 'true'
                             env.FAILURE_CATEGORY = 'build'
                             env.FAILURE_STAGE = 'Initialize'
@@ -355,8 +355,8 @@ pipeline {
                             deadline=$(( $(date +%s) + DEPLOY_TIMEOUT_SECONDS ))
 
                             while [ "$(date +%s)" -lt "$deadline" ]; do
-                                if curl -fsS "$APP_HEALTH_URL" >/tmp/nangman-archlab-web-health.txt \
-                                   && curl -fsS "$API_HEALTH_URL" >/tmp/nangman-archlab-api-health.txt; then
+                                if curl -fsS "$APP_HEALTH_URL" >/tmp/nangman-bluprif-web-health.txt \
+                                   && curl -fsS "$API_HEALTH_URL" >/tmp/nangman-bluprif-api-health.txt; then
                                     echo "Deployment verified at $APP_HEALTH_URL and $API_HEALTH_URL"
                                     exit 0
                                 fi

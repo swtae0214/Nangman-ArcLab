@@ -12,12 +12,12 @@
 # 이 값과 Jenkins Credentials에 등록한 토큰이 반드시 똑같아야 Jenkins가 보내는 갱신 요청이 먹힌다.
 services:
   api:
-    image: harbor.nangman.cloud/nangman-archlab/nangman-archlab-api:latest
+    image: harbor.nangman.cloud/nangman-bluprif/nangman-bluprif-api:latest
     labels:
       com.centurylinklabs.watchtower.enable: "true"
 
   web:
-    image: harbor.nangman.cloud/nangman-archlab/nangman-archlab-web:latest
+    image: harbor.nangman.cloud/nangman-bluprif/nangman-bluprif-web:latest
     labels:
       com.centurylinklabs.watchtower.enable: "true"
 
